@@ -33,11 +33,11 @@ cd bucina
 python3 app/server.py
 ```
 
-Bucina opens in your browser. It listens on `127.0.0.1`, port 4711.
+Bucina opens in your browser, at a new random address on this Mac each time it starts. Terminal shows the link too. A link works once, within 2 minutes. While Bucina runs, you can reload the page or open its address in a second tab. To open it again later, run `bucina` again: if it is already running, that opens the running copy. Bookmarks stop working when Bucina quits.
 
-To try it with invented sessions, run `bucina --demo` or `python3 app/server.py --demo`. The demo does not read your sessions, and it uses port 4712.
+To try it with invented sessions, run `bucina --demo` or `python3 app/server.py --demo`. The demo does not read your sessions, and it can run beside the real one.
 
-Other flags: `--port` picks a port, `--no-open` leaves the browser closed, and `--relay URL` sets the relay for phone access.
+Other flags: `--port` uses a fixed port instead of a random one (before macOS 26, this is less safe on a shared Mac, see Known limits), `--no-open` leaves the browser closed, and `--relay URL` sets the relay for phone access.
 
 **Stop it:** press Ctrl-C in its Terminal window.
 
@@ -159,7 +159,7 @@ The full design is in [docs/cloud-protocol.md](docs/cloud-protocol.md).
 
 Bucina reads the session files your agents already keep. Its own files are in `~/Library/Application Support/bucina/`:
 
-- `key`: the access key for the local page.
+- `running`: the address of the running copy and the secret that makes its links. It is new each time Bucina starts. A `key` file from an older version is no longer used.
 - `cloud.db`: phone access keys and paired devices, once you turn it on. Backups of your Mac will include it.
 
 To delete them, turn off phone access, quit Bucina, and run:
@@ -175,8 +175,9 @@ This does not delete your agents' sessions.
 - Mac only. Phone access needs Apple silicon and Python 3.11 or newer.
 - Gemini, Antigravity and Grok cannot be messaged yet. Antigravity and Grok can lose messages sent from another app without saying so.
 - For Codex, Antigravity and Grok, Bucina works out a running session's status. The agent does not report it.
-- While Bucina sends a message to Codex, other accounts on the same Mac can see the text in the process list.
-- If another program takes Bucina's port while Bucina is not running, a bookmarked key link would hand it your access key. It can also leave code in your browser that gets the key the next time you open Bucina there. Keep this in mind on a shared Mac.
+- Messages to Codex go through an interface that Codex calls experimental, so a Codex update could break them.
+- Close Bucina's tab when you quit Bucina. A program from another account could take the old port, show made-up sessions in that tab and read what you type there. It cannot use anything from the tab to get into Bucina.
+- Before macOS 26, Safari cannot open Bucina's random address, so Bucina uses `127.0.0.1` and only the port is random. A program from another account that prepared your browser for very many ports, by getting you to open its page, could then still get in. With `--port` it needs to prepare only one. Keep this in mind on a shared Mac.
 
 ## Development
 

@@ -39,7 +39,7 @@ MAX_SEND_BODY = 160_000  # a character can take 12 bytes as JSON, a target about
 SEND_TIMEOUT = 5
 NAME = "bucina"  # also in pyproject.toml
 DEFAULT_RELAY = ""  # where cloud access connects when --relay is not given
-DEMO_PORT = 4712
+CODE_LIFE = 120  # seconds a login link can wait to be opened
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 
@@ -749,6 +749,51 @@ def run_codex(purpose, timeout, *args):
         raise Problem(f"Codex could not {purpose}: " + (lines[-1][:200] if lines else "no reason given"))
 
 
+def queue_codex(sid, text):
+    """What `codex queue` does, but with the text on stdin: any account can read a command line with ps."""
+    binary = shutil.which("codex")
+    if not binary:
+        raise Problem("The codex command was not found.")
+    params = {"threadId": sid, "clientUserMessageId": secrets.token_hex(16), "input": [{"type": "text", "text": text}]}
+    lines = ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": NAME, "version": "1"},
+                                                          "capabilities": {"experimentalApi": True}}},
+             {"method": "initialized"}, {"id": 2, "method": "thread/queue/add", "params": params})
+    with tempfile.TemporaryFile() as errors:
+        try:
+            proc = subprocess.Popen([binary, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+        except OSError:
+            raise Problem("The codex command could not be run.")
+        answer = None
+        timer = threading.Timer(SEND_TIMEOUT, proc.kill)
+        timer.start()
+        try:
+            with proc:
+                proc.stdin.write("".join(json.dumps(line) + "\n" for line in lines).encode())
+                proc.stdin.flush()
+                # stdin stays open until the answer is here: codex drops what it has not finished when stdin closes.
+                for line in proc.stdout:
+                    reply = json.loads(line)
+                    if reply.get("id") == 2 and "method" not in reply:
+                        answer = reply
+                        break
+        except (OSError, ValueError, AttributeError):
+            pass  # answer says whether it got that far
+        finally:
+            timer.cancel()
+        errors.seek(0)
+        said = errors.read().decode("utf-8", "replace").strip().splitlines()
+    if answer and "result" in answer:
+        return
+    if not answer and proc.returncode <= 0:  # killed for taking too long, or it left without a word
+        raise Problem("Codex took too long to queue the message. Check it before trying again."
+                      if proc.returncode else UNCLEAR)
+    why = str((answer.get("error") or {}).get("message")) if answer else said[-1] if said else "no reason given"
+    # Exit code 2 is a codex that does not know the app-server command.
+    if "unknown variant" in why or not answer and proc.returncode == 2:
+        raise Problem("This version of Codex cannot take messages. Update Codex, then try again. Nothing was sent.")
+    raise Problem("Codex could not queue the message: " + why[:200])
+
+
 def archive(row):
     run_codex("archive the session", 30, "archive", row["id"])
     return "Archived"
@@ -836,8 +881,7 @@ def deliver(target, rows, live, text):
         elif tool == "claude":
             send_claude(live[sid], text)
         else:
-            # shortcut: other accounts can see the text in `ps` while codex runs, use stdin once codex queue accepts it
-            run_codex("queue the message", SEND_TIMEOUT, "queue", "--thread", sid, f"--message={text}")
+            queue_codex(sid, text)
     except Problem as e:
         error = str(e)
     except Exception as e:
@@ -890,63 +934,144 @@ def send(body):
     return 200, answer.result()
 
 
-# ---------- access key ----------
+# ---------- access ----------
 
-# Any account on this Mac can reach the port, so the page and the API need a key that only this account can read.
-# There is no cookie, because browsers send cookies to every port on 127.0.0.1, whoever runs the server there.
-# shortcut: if another account's program takes this port while the dashboard is not running, a bookmarked key link hands
-# it the key, and a service worker it leaves in the browser gets the key at the next launch; use a native window if that matters on a shared Mac
+# Any account on this Mac can reach the port, and can take it once Bucina stops. So everything a browser gets is made new
+# for each run and dies with it: the host name and port (its origin), the login link, the page's address and the token.
+# The random name is what keeps a service worker planted earlier away from the next run: ports are few enough to cover all.
+# shortcut: before macOS 26 such names do not open in Safari, so the page is at 127.0.0.1 and only the port is random
+# There is no cookie, because browsers send cookies to every port on a host, whoever runs the server there.
 
-def load_key():
-    """The key, made on first use and kept so that a second launch can open the dashboard that is already running."""
+_codes_lock = threading.Lock()
+
+
+class Server6(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def listen(port):
+    """A server on both loopback addresses: a browser may try either, so another account must not hold the other one."""
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    try:
+        six = Server6(("::1", server.server_address[1]), Handler)
+    except OSError as e:
+        if e.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):  # no IPv6 here, for anyone
+            return server
+        server.server_close()
+        raise
+    six.process_request = server.process_request  # so handlers see one server
+    threading.Thread(target=six.serve_forever, daemon=True).start()
+    return server
+
+
+def listen_anywhere():
+    for _ in range(50):
+        try:
+            return listen(20000 + secrets.randbelow(45536))
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+    raise OSError(errno.EADDRINUSE, "no free port was found")
+
+
+def pick_host():
+    """A name nobody can guess, or 127.0.0.1 where a browser might not find it."""
+    # macOS 26 (Darwin 25) began to answer these names itself: https://bugs.webkit.org/show_bug.cgi?id=160504
+    # Older ones ask a DNS server, which must not learn the name.
+    if sys.platform == "darwin" and int(os.uname().release.split(".")[0]) >= 25:
+        name = f"{secrets.token_hex(16)}.localhost"
+        try:
+            found = {info[4][0] for info in socket.getaddrinfo(name, None)}
+        except OSError:
+            found = set()
+        if found and found <= {"127.0.0.1", "::1"}:
+            return name
+    return "127.0.0.1"
+
+
+def claim():
+    """(file, None) when no other copy runs, with the file locked until this process ends, or (None, the other's record)."""
     folder = home("Library/Application Support", NAME)
-    path = os.path.join(folder, "key")
+    path = os.path.join(folder, "running")
     try:
         os.makedirs(folder, mode=0o700, exist_ok=True)
-        with open(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+", encoding="ascii") as f:
-            info = os.fstat(f.fileno())
-            if not st.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-                sys.exit(f"Other accounts may know the access key. Delete this file and start again: {path}")
-            fcntl.flock(f, fcntl.LOCK_EX)  # two first starts at once must agree on one key
-            key = f.read()
-            if not re.fullmatch(r"[\w-]{43}", key):
-                key = secrets.token_urlsafe(32)
+        f = open(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+", encoding="ascii")
+        info = os.fstat(f.fileno())
+        if not st.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            sys.exit(f"Other accounts may be able to read this file. Delete it and start again: {path}")
+        deadline = time.monotonic() + 5  # the other copy may still be starting or stopping
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 f.seek(0)
                 f.truncate()
-                f.write(key)
-            return key
-    except (OSError, ValueError) as e:
-        sys.exit(f"Cannot use the access key file {path} ({getattr(e, 'strerror', None) or e}).")
+                return f, None
+            except BlockingIOError:
+                pass
+            f.seek(0)
+            try:
+                run = json.loads(f.read())
+            except ValueError:
+                run = None
+            if run and answers(run):
+                f.close()
+                return None, run
+            if time.monotonic() > deadline:
+                sys.exit("Bucina is already running but does not answer. Quit it, then start it again.")
+            time.sleep(0.1)
+    except OSError as e:
+        sys.exit(f"Cannot use the file {path} ({e.strerror or e}).")
 
 
-def proof(key, port, nonce):
-    """Shows that a server on this port knows the key, without showing the key."""
-    return hmac.new(key.encode(), f"{port}:{nonce}".encode(), "sha256").hexdigest()
+def signed(run, text):
+    return hmac.new(run["secret"].encode(), text.encode(), "sha256").hexdigest()
 
 
-def already_running(key, port):
+def proof(run, nonce):
+    """Shows that a server on this port knows the secret, without showing the secret."""
+    return signed(run, f"{run['port']}:{nonce}")
+
+
+def answers(run):
     nonce = secrets.token_hex(16)
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    conn = http.client.HTTPConnection("127.0.0.1", run["port"], timeout=3)
     try:
-        conn.request("GET", f"/api/proof?{nonce}")
-        return hmac.compare_digest(conn.getresponse().read(100), proof(key, port, nonce).encode())
+        conn.request("GET", f"/api/proof?{nonce}", headers={"Host": f"{run['host']}:{run['port']}"})
+        return hmac.compare_digest(conn.getresponse().read(100), proof(run, nonce).encode())
     except (OSError, http.client.HTTPException):
         return False
     finally:
         conn.close()
 
 
-def show(key, port, browser):
-    url = f"http://127.0.0.1:{port}/"
-    # Anything but a terminal may be a log file, where the key must not end up. A demo's key only opens invented data.
-    print(f"Bucina: {url}{'?key=' + key if sys.stdout.isatty() or _demo is not None else ''}", flush=True)
+def login_code(run):
+    """A code that opens the page once. A second launch makes its own, so it never has to ask the port for one."""
+    body = f"{int(time.time()) + CODE_LIFE}-{secrets.token_hex(16)}"
+    return f"{body}-{signed(run, 'login:' + body)}"
+
+
+def command():
+    name = os.path.basename(sys.argv[0])  # the installed command's name, when there is one
+    if name.endswith(".py") or " " in name or not name:
+        name = "python3 server.py"
+    return name + (" --demo" if _demo is not None else "")
+
+
+def show(run, browser):
+    url = f"http://{run['host']}:{run['port']}/"
+    # Anything but a terminal may be a log file, where the address must not end up. A demo only opens invented data.
+    if sys.stdout.isatty() or _demo is not None:
+        print(f"Bucina: {url}?code={login_code(run)}\nThis link works once, within {CODE_LIFE // 60} minutes. "
+              f"For a new one, run {command()} again.", flush=True)
+    else:
+        print(f"Bucina is running. To open it, run {command()} in a terminal.", flush=True)
     if browser:
         # Not webbrowser.open: it puts the URL in a command line, which every account can read with ps.
         try:
-            subprocess.run(["/usr/bin/osascript"], input=f'open location "{url}?key={key}"', text=True,
+            subprocess.run(["/usr/bin/osascript"], input=f'open location "{url}?code={login_code(run)}"', text=True,
                            capture_output=True, timeout=15, check=True)
         except (OSError, subprocess.SubprocessError):
-            print("The browser could not be opened. Open the address above yourself.", flush=True)
+            print(f"The browser could not be opened. Run {command()} in a terminal and open the link it shows.", flush=True)
 
 
 # ---------- cloud access ----------
@@ -1036,11 +1161,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_safely(self, work):
         try:
-            hosts = self.headers.get_all("Host") or []
-            port = self.server.server_address[1]
-            # A DNS-rebinding page reaches this port under its own host name.
-            if len(hosts) != 1 or hosts[0] not in (f"127.0.0.1:{port}", f"localhost:{port}"):
-                return self.refuse(403, "This page only answers on 127.0.0.1.")
+            run = self.server.run
+            # Only this run's own name: a DNS-rebinding page, or one from an earlier run, comes under another.
+            if self.headers.get_all("Host") != [f"{run['host']}:{run['port']}"]:
+                return self.refuse(403, self.no_key())
             work()
         except (ConnectionError, TimeoutError):
             self.close_connection = True
@@ -1058,26 +1182,27 @@ class Handler(BaseHTTPRequestHandler):
         return secrets.compare_digest((self.headers.get("X-Token") or "").encode("utf-8", "replace"),
                                       self.server.token.encode())
 
-    def key_ok(self, key):
-        return secrets.compare_digest(key.encode("utf-8", "replace"), self.server.key.encode())
+    def code_ok(self, code):
+        body, _, mac = code.rpartition("-")
+        if not secrets.compare_digest(mac.encode("utf-8", "replace"), signed(self.server.run, "login:" + body).encode()) \
+                or time.time() > int(body.split("-")[0]):
+            return False
+        with _codes_lock:
+            first = code not in self.server.used
+            self.server.used.add(code)
+        return first
 
     def page_ok(self, path):
         return secrets.compare_digest(path.encode("utf-8", "replace"), f"/{self.server.pass_}/".encode())
 
     def no_key(self):
-        port = self.server.server_address[1]
-        command = os.path.basename(sys.argv[0])  # the installed command's name, when there is one
-        if command.endswith(".py") or " " in command or not command:
-            command = "python3 server.py"
-        flags = " --demo" if _demo is not None else ""
-        flags += f" --port {port}" if port != (4711 if _demo is None else DEMO_PORT) else ""
-        return f"Run {command}{flags} again to open the dashboard."
+        return f"Run {command()} again to open the dashboard."
 
     def get(self):
         path, _, query = self.path.partition("?")
         if path == "/api/proof" and re.fullmatch(r"[0-9a-f]{32}", query):
-            self.reply(200, proof(self.server.key, self.server.server_address[1], query).encode(), "text/plain")
-        elif path == "/" and self.key_ok(parse_qs(query).get("key", [""])[0]):
+            self.reply(200, proof(self.server.run, query).encode(), "text/plain")
+        elif path == "/" and self.code_ok(parse_qs(query).get("code", [""])[0]):
             self.reply(303, b"", "text/plain", Location=f"/{self.server.pass_}/")
         elif self.page_ok(path):
             nonce = secrets.token_urlsafe(16)
@@ -1087,7 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
                         "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.reply(200, page.encode(), "text/html")
         elif not path.startswith("/api/"):
-            self.reply(403, self.no_key().encode(), "text/plain")
+            self.reply(403, f"This link no longer works. {self.no_key()}".encode(), "text/plain")
         elif not self.token_ok():
             self.refuse(403, self.no_key())  # a page from before a restart also ends here, and its address is gone too
         elif path not in ("/api/sessions", "/api/cloud"):
@@ -1124,7 +1249,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description="Dashboard for the AI coding agent sessions on this Mac.")
-    parser.add_argument("--port", type=int, help=f"default 4711, or {DEMO_PORT} with --demo")
+    parser.add_argument("--port", type=int, help="use this port instead of a new random one. "
+                        "Before macOS 26, a fixed port lets another account on this Mac prepare for it and get in")
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
     parser.add_argument("--demo", action="store_true",
                         help="show made-up sessions and read none of yours")
@@ -1133,23 +1259,24 @@ def main():
     global _demo
     if args.demo:
         _demo = demo_rows()
-    if args.port is None:
-        args.port = DEMO_PORT if args.demo else 4711
-    key = secrets.token_urlsafe(32) if args.demo else load_key()  # a demo never touches the real key file
+    record, other = (None, None) if args.demo else claim()  # a demo never touches the real file
+    if other:
+        return show(other, not args.no_open)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        server = listen_anywhere() if args.port is None else listen(args.port)
     except (OSError, OverflowError) as e:
-        if not args.demo and getattr(e, "errno", None) == errno.EADDRINUSE and already_running(key, args.port):
-            return show(key, args.port, not args.no_open)
-        sys.exit(f"Cannot use port {args.port} ({getattr(e, 'strerror', None) or e}). Try another with --port.")
-    server.key = key
+        sys.exit(f"Cannot use port {args.port or ''} ({getattr(e, 'strerror', None) or e}). Try another with --port.")
+    run = server.run = {"host": pick_host(), "port": server.server_address[1], "secret": secrets.token_urlsafe(32)}
+    server.used = set()
     server.token = secrets.token_urlsafe(32)
-    # The page's address, new for each launch: a program that takes over the port later gets nothing that works again.
-    server.pass_ = secrets.token_urlsafe(32)
+    server.pass_ = secrets.token_urlsafe(32)  # the page's address
     server.cloud = load_cloud(args.relay)
     print("Starting. Press Ctrl-C to quit.", flush=True)
     # The browser may ask before serve_forever starts; the listening socket holds the request until then.
-    show(key, server.server_address[1], not args.no_open)
+    if record:
+        record.write(json.dumps(run))
+        record.flush()
+    show(run, not args.no_open)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

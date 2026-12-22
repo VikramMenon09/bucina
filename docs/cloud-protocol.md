@@ -23,7 +23,7 @@ Paths are relative to the repository root.
 |---|---|---|
 | Curve | X25519. MDN data: Chrome 133, Firefox 130, Safari 17 | P-256 has older support but no standard Noise suite |
 | Python crypto | `cryptography` 51.0.1 (`X25519PrivateKey`, `AESGCM`) | PyNaCl has no AES-GCM match for WebCrypto |
-| Mac secret storage | 0600 file, following `load_key` in `app/server.py` | Keychain: any script run by the same `python3` could read it too |
+| Mac secret storage | 0600 file, following `claim` in `app/server.py` | Keychain: any script run by the same `python3` could read it too |
 | Connector | Thread in `server.py`, given only two functions | A second process using the local API would hold a key that reaches `/api/action` |
 | Phone page | Same `index.html`, with one seam and a build step | A second page would duplicate the composer and its retry logic |
 | Pairing code | One 32-character code for both QR and typing | Separate formats; a short code needs PAKE, which neither side has |
@@ -62,13 +62,13 @@ Input is upper-cased with spaces and dashes removed. The page reads the fragment
 
 The fingerprint matters: without it, someone with a QR photo **and** control of the relay could sit in the middle and grind the 6-digit comparison code.
 
-**Mac file:** `~/Library/Application Support/bucina/cloud.db`, SQLite, created with `O_CREAT|O_NOFOLLOW` 0600 and the same owner and mode checks as `load_key`. Do not log its contents. Backups will include it.
+**Mac file:** `~/Library/Application Support/bucina/cloud.db`, SQLite, created with `O_CREAT|O_NOFOLLOW` 0600 and the same owner and mode checks as `claim`. Do not log its contents. Backups will include it.
 ```sql
 meta(k TEXT PRIMARY KEY, v BLOB)     -- relay, gid, my_id, my_name, role, static_priv, token, owner_id, owner_name, owner_pub
 device(id TEXT PRIMARY KEY, name TEXT, role TEXT, pub BLOB, token_hash TEXT, last_send REAL)
 sent(device TEXT, send_id TEXT, digest TEXT, reply TEXT, at REAL, PRIMARY KEY(device, send_id))
 ```
-On a non-owner, `device` holds the viewers received from the owner. Hold an `flock` on `cloud.lock` so a second server on another port never starts a second connector.
+On a non-owner, `device` holds the viewers received from the owner. Hold an `flock` on `cloud.lock` so a second server never starts a second connector.
 
 ---
 
@@ -352,8 +352,8 @@ Non-extractable keys stop a bad page copying the key, but not using it while ope
 | Malicious relay, page | **Can act as the phone** | Self-host, published hash, CSP | Targeted page swap is not prevented |
 | Malicious website | Nothing | Phone: browser origin isolation, Origin check. Mac: Host, Origin and token checks, and a page address nobody can guess | Browser bugs |
 | Someone else's pairing link | Nothing until the user taps | The button says to use only a code from your own computer | User taps anyway: that phone then trusts the other computer, and shows it what is sent there |
-| Another account or program on a localhost port | Cannot open the dashboard | No cookie; the page is at a random address, new for each launch; no framing, no opener | It can take the port while the dashboard is not running. If the browser opens that address then, a bookmarked key link gives it the key, and any visit lets it leave a service worker behind. That worker gets the key the next time the dashboard is opened in that browser, without any bookmark, and can then act as the page |
-| Another account on the Mac | Cannot read keys | 0600 file, local access key | Existing `ps` exposure of Codex text (`run_codex` in `app/server.py`) |
+| Another account or program on a localhost port | Cannot open the dashboard, now or in a later run | No cookie; host name, port, login code, page address and token are new for each run; a login code works once, within 2 minutes; no framing, no opener | A tab left open after Bucina stops can be fed invented sessions, and what is typed there can be read. Before macOS 26 the host is `127.0.0.1`: a program that got the browser to visit very many ports beforehand, or the one given with `--port`, can have a service worker there that gets the login code and can act as the page |
+| Another account on the Mac | Cannot read keys or messages | 0600 files; links and Codex text go through standard input, not a command line | It can see that Bucina runs, and on which port |
 | Malware as the same user | Full access | None possible; it can already run code | Accepted |
 | Replay | Rejected | Fresh session keys, strict counters, `sent` table | None known |
 | Malicious second computer | Can show fake sessions and read text sent to it | Cannot send to or list other computers; names come from the owner | User is fooled by its fake sessions |
@@ -437,7 +437,7 @@ BucinaNoise = { initiator({privateKey, publicKey, remote, psk, prologue, ephemer
 ```
 `wrangler.jsonc`: assets directory `./dist`, `new_sqlite_classes: ["Group","Pair"]`, a current compatibility date (after 2026-02-24, `deleteAll()` also clears alarms), two `ratelimits`, observability off.
 
-**Patterns to follow:** plain-English errors via `Problem` in `app/server.py`; private file checks in `load_key`; request guards in `Handler`; test doubles and guarded `os.kill` in `Base` in `app/test_server.py`; text rendered with `textContent` through `make` and `set` in `app/index.html`.
+**Patterns to follow:** plain-English errors via `Problem` in `app/server.py`; private file checks in `claim`; request guards in `Handler`; test doubles and guarded `os.kill` in `Base` in `app/test_server.py`; text rendered with `textContent` through `make` and `set` in `app/index.html`.
 
 **Do not touch:** the three original files one folder up, `site/`, the readers, `act`, `send` and `snapshot`.
 
@@ -453,7 +453,7 @@ Then on a real iPhone and an Android phone: pair, view, send, lock and unlock, r
 
 # Verified
 
-**Code read for the first design:** in `app/server.py` `snapshot`, `act`, `send`, `load_key`, `Handler` and `main`; parts of `app/index.html` and `app/test_server.py`; the API contract, which matches `docs/local-api.md`. I did not read the individual tool readers in detail.
+**Code read for the first design:** in `app/server.py` `snapshot`, `act`, `send`, `load_key` (since replaced by `claim`), `Handler` and `main`; parts of `app/index.html` and `app/test_server.py`; the API contract, which matches `docs/local-api.md`. I did not read the individual tool readers in detail.
 
 **Run here:** the WebCrypto initiator against the published vector (all pass). Python's base32 gives the same pairing code.
 
@@ -463,7 +463,8 @@ Then on a real iPhone and an Android phone: pair, view, send, lock and unlock, r
 - Noise: https://noiseprotocol.org/noise.html ; vectors: https://raw.githubusercontent.com/mcginty/snow/main/tests/vectors/cacophony.txt (the cacophony repo's own copy has the same entry)
 - Python: https://pypi.org/project/cryptography/ (51.0.1), https://pypi.org/project/websockets/ (17.4), https://pypi.org/project/segno/ (1.6.6), https://websockets.readthedocs.io/en/stable/reference/sync/client.html
 - Browsers: https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto , MDN browser-compat-data, https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/ ; `'self'` and `wss:`: https://bugzilla.mozilla.org/show_bug.cgi?id=1345615 , https://bugs.webkit.org/show_bug.cgi?id=235873 , https://bugs.webkit.org/show_bug.cgi?id=201591
-- Service worker left on the dashboard's port: tried on 2026-12-22 with the demo in Chromium. It received the key from a newly opened key link
+- Service worker left on the dashboard's port: tried on 2026-12-22 with the demo in Chromium. It received the key from a newly opened key link. Tried again the same day after the change to a random name: the worker, on the same port, received nothing. With `127.0.0.1` and a fixed port it still received the login code
+- `*.localhost` on macOS: https://bugs.webkit.org/show_bug.cgi?id=160504 (fails on 15.7, works on 26.0), and tried on macOS 27.0.1 in WebKit, which connected over ::1
 - Clock behaviour: local `man clock_gettime`
 
 # Not verified / risks

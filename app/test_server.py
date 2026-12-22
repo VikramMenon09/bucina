@@ -21,8 +21,9 @@ import threading
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
+from urllib.parse import quote
 
 import server as s
 
@@ -667,14 +668,15 @@ class Archive(Base):
 
 
 class Served(Base):
-    """A real Handler on a free port, with a known token, access key and page address."""
+    """A real Handler on a free port, with a known token, name, secret and page address."""
 
     def setUp(self):
         super().setUp()
         self.codex_db({"n": 2})  # a real archivable target, so a refusal that leaks through is visible in calls()
         server = ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
         server.token = "test-token"
-        server.key = "test-key"
+        server.run = {"host": "test-name.localhost", "port": server.server_address[1], "secret": "test-key"}
+        server.used = set()
         server.pass_ = "test-pass"
         server.cloud = s.no_cloud("Not set up in this test.")
         self.server = server
@@ -687,7 +689,7 @@ class Served(Base):
             thread.join(5)
         self.addCleanup(end)
         self.port = server.server_address[1]
-        self.own = f"127.0.0.1:{self.port}"
+        self.own = f"test-name.localhost:{self.port}"
         self.origin = f"http://{self.own}"
 
     def request(self, method, path, headers, body=None):
@@ -833,8 +835,10 @@ class Messaging(Base):
         self.addCleanup(shutil.rmtree, self.socks, True)
         self.argv = os.path.join(self.tmp, "argv")
         os.mkdir(self.argv)
-        self.fake("codex", f"exec '{sys.executable}' -I -c 'import sys,os,json;"
-                  f"json.dump([sys.argv[1:],sys.stdin.read()],open(\"{self.argv}/%d\"%os.getpid(),\"w\"))' \"$@\"\n")
+        self.codex_server()
+
+    def codex_server(self, answer='{"result": {"queuedSubmission": {}}}'):
+        self.fake("codex", f"exec '{sys.executable}' -I '{self.write('codex.py', CODEX)}' '{self.argv}' '{answer}' \"$@\"\n")
 
     def claude(self, n, mode="ok", socket_path=None, start_offset=0, **record):
         own = f"{self.socks}/{n}"
@@ -869,7 +873,7 @@ class Messaging(Base):
         return [json.loads(line)["message"]["content"] for line in self.received(n)]
 
     def codex_calls(self):
-        """[[argv, stdin], ...] of every run of the fake codex."""
+        """[[argv, thread, input], ...] of every run of the fake codex."""
         calls = []
         for name in os.listdir(self.argv):
             with open(os.path.join(self.argv, name)) as f:
@@ -889,6 +893,24 @@ class Messaging(Base):
         return [(r["ok"], r["error"]) for r in reply["results"]]
 
 
+# Like codex app-server: it drops the request if stdin closes before the answer, and sends other messages in between.
+CODEX = """import json, os, select, sys
+folder, answer, *argv = sys.argv[1:]
+data = b""
+while data.count(b"\\n") < 3:
+    data += os.read(0, 65536)
+hello, ready, add = map(json.loads, data.splitlines())
+assert hello["method"] == "initialize" and hello["params"]["capabilities"]["experimentalApi"]
+assert ready == {"method": "initialized"} and add["method"] == "thread/queue/add"
+assert add["params"]["clientUserMessageId"]
+print(json.dumps({"id": hello["id"], "result": {}}), flush=True)
+print(json.dumps({"method": "status/changed", "params": {}}), flush=True)
+if select.select([0], [], [], 0.05)[0]:
+    sys.exit()
+json.dump([argv, add["params"]["threadId"], add["params"]["input"]], open(f"{folder}/{os.getpid()}", "w"))
+print(json.dumps({"id": add["id"], **json.loads(answer)}), flush=True)
+sys.stdin.read()
+"""
 SENT = (True, None)
 NOT_ACCEPTING = (False, "That session is not accepting messages. Nothing was sent.")
 NOT_RUNNING = (False, "That session is no longer running.")
@@ -940,7 +962,7 @@ class Delivery(Messaging):
             self.assertEqual(json.loads(line), {"type": "user", "message": {"role": "user", "content": NASTY}})
         self.assertEqual(self.received(3), [])
         self.assertEqual(self.codex_calls(),
-                         [[["queue", "--thread", uid(n), "--message=" + NASTY], ""] for n in (4, 5)])
+                         [[["app-server"], uid(n), [{"type": "text", "text": NASTY}]] for n in (4, 5)])
         self.assertEqual([p for p, _, files in os.walk(self.tmp) if "PWNED" in files], [])
 
     def test_partial_failure_reports_each_target_in_order_and_delivers_the_rest(self):
@@ -984,6 +1006,23 @@ class Delivery(Messaging):
         self.fake("codex", "echo warning >&2\necho 'no such thread' >&2\nexit 1\n")
         self.assertEqual(self.results(("codex", 2), ("claude", 1)),
                          [(False, "Codex could not queue the message: no such thread"), SENT])
+        self.codex_server('{"error": {"code": -32603, "message": "no rollout found"}}')
+        self.assertEqual(self.results(("codex", 2), sid=901), [(False, "Codex could not queue the message: no rollout found")])
+
+    def test_codex_without_the_queue_method_is_told_apart(self):
+        self.codex_db(self.codex_thread(1, ["task_complete"], True))
+        old = (False, "This version of Codex cannot take messages. Update Codex, then try again. Nothing was sent.")
+        self.codex_server('{"error": {"code": -32600, "message": "Invalid request: unknown variant thread/queue/add"}}')
+        self.assertEqual(self.results(("codex", 1)), [old])
+        self.fake("codex", "echo \"error: unrecognized subcommand\" >&2\nexit 2\n")
+        self.assertEqual(self.results(("codex", 1), sid=901), [old])
+
+    def test_codex_that_ends_without_an_answer_is_unclear(self):
+        self.codex_db(self.codex_thread(1, ["task_complete"], True))
+        for sid, body in ((900, "exit 0\n"), (901, "read a\necho nonsense\n"), (902, "read a\necho 5\n")):
+            with self.subTest(body=body):
+                self.fake("codex", body)
+                self.assertEqual(self.results(("codex", 1), sid=sid), [(False, s.UNCLEAR)])
 
     def test_codex_that_takes_too_long_is_reported_as_unclear(self):
         self.codex_db(self.codex_thread(1, ["task_complete"], True))
@@ -997,11 +1036,10 @@ class Delivery(Messaging):
         self.codex_db(self.codex_thread(1, ["task_complete"], True))
 
         def explode(argv, *args, **kwargs):
-            if argv[1:2] == ["queue"]:
-                raise RuntimeError(f"failed: {argv}")
-            return REAL_RUN(argv, *args, **kwargs)
+            raise RuntimeError(f"failed: {argv}")
         out = io.StringIO()
-        with mock.patch("subprocess.run", explode), redirect_stderr(out), redirect_stdout(out):
+        with mock.patch("subprocess.Popen", explode), mock.patch.object(s, "processes", return_value={}), \
+                mock.patch.object(s, "snapshot", return_value=s.snapshot(0)), redirect_stderr(out), redirect_stdout(out):
             self.assertEqual(self.results(("codex", 1), text="private-words"), [(False, s.UNCLEAR)])
         self.assertIn("explode", out.getvalue())  # the traceback was captured
         self.assertNotIn("private-words", out.getvalue())
@@ -1126,12 +1164,12 @@ class AccessKey(Served):
 
     def assertTellsNothing(self, reply, status):
         self.assertEqual(reply[0], status)
-        for secret in (b"test-key", b"test-pass", b"test-token", uid(2).encode()):
+        for secret in (b"test-key", b"test-pass", b"test-token", b"test-name", uid(2).encode()):
             self.assertNotIn(secret, reply[2] + str(reply[1]).encode())
 
     def test_what_a_browser_sends_by_itself_opens_nothing(self):
         """A browser gives its cookies for 127.0.0.1 to the server on every other port, which can then use them here."""
-        _, headers, _ = self.get("/?key=test-key")
+        _, headers, _ = self.get("/?code=" + s.login_code(self.server.run))
         cookie = (headers["Set-Cookie"] or "bucina=test-pass").split(";")[0]
         self.assertIsNone(headers["Set-Cookie"])
         action = json.dumps({"tool": "codex", "id": uid(2), "action": "archive"}).encode()
@@ -1142,11 +1180,15 @@ class AccessKey(Served):
             "Host": self.own, "Origin": self.origin, "Cookie": cookie, "Content-Type": "application/json", "Content-Length": str(len(action))}, action), 403)
         self.assertEqual(self.calls(), [])
 
-    def test_key_link_leads_to_the_page_every_time(self):
-        for _ in range(2):  # a bookmark, and a second tab
-            status, headers, _ = self.get("/?key=test-key")
-            self.assertEqual((status, headers["Location"], headers["Referrer-Policy"]), (303, "/test-pass/", "no-referrer"))
-        for _ in range(2):  # a reload
+    def test_login_link_opens_the_page_once_and_the_page_reloads(self):
+        code = s.login_code(self.server.run)
+        status, headers, _ = self.get("/?code=" + code)
+        self.assertEqual((status, headers["Location"], headers["Referrer-Policy"]), (303, "/test-pass/", "no-referrer"))
+        used = self.get("/?code=" + code)
+        self.assertTellsNothing(used, 403)
+        self.assertRegex(used[2], rb"\AThis link no longer works\. Run .+ again to open the dashboard\.\Z")
+        self.assertEqual(self.get("/?code=" + s.login_code(self.server.run))[0], 303)
+        for _ in range(2):  # a reload, and a second tab
             status, headers, page = self.get("/test-pass/")
             self.assertEqual((status, headers["Referrer-Policy"], headers["Cross-Origin-Opener-Policy"], headers["X-Frame-Options"]),
                              (200, "no-referrer", "same-origin", "DENY"))
@@ -1154,11 +1196,40 @@ class AccessKey(Served):
             self.assertNotIn(b"test-pass", page)  # so nothing on the page can pass its address on
             self.assertNotIn(b"test-key", page)
 
-    def test_wrong_key_link_is_refused(self):
-        for path, host in (("/?key=wrong", None), ("/?key=", None), ("/?key=test-pass", None), ("/?key=test-key", "evil.example"),
-                           ("/api/sessions?key=test-key", None)):
-            with self.subTest(path=path, host=host):
-                self.assertTellsNothing(self.get(path, Host=host or self.own), 403)
+    def test_a_code_used_by_many_at_once_opens_the_page_for_one(self):
+        code, start, got = s.login_code(self.server.run), threading.Barrier(5), []
+
+        def go():
+            start.wait(5)
+            got.append(self.get("/?code=" + code)[0])
+        threads = [threading.Thread(target=go) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(sorted(got), [303] + [403] * 4)
+
+    def test_old_forged_and_misplaced_codes_are_refused(self):
+        run = self.server.run
+        with mock.patch.object(s.time, "time", return_value=time.time() - s.CODE_LIFE - 2):
+            old = s.login_code(run)
+        good = s.login_code(run)
+        later = str(int(good.split("-")[0]) + 1) + good[good.index("-"):]
+        proven = f"{run['port']}:{'0' * 32}"  # what /api/proof signs for anyone must not pass for a login
+        for code in ("", "-", "x", "\xe9", "test-key", "test-pass", old, later, good[:-1], good + "0",
+                     f"{proven}-{s.signed(run, proven)}", s.login_code(run | {"secret": "other"})):
+            with self.subTest(code=code):
+                self.assertTellsNothing(self.get("/?code=" + quote(code)), 403)
+        self.assertTellsNothing(self.get("/api/sessions?code=" + good), 403)
+        self.assertEqual(self.get("/?code=" + good)[0], 303)  # none of that used it up
+
+    def test_only_this_runs_exact_name_and_port_are_answered(self):
+        for host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}", f"other.localhost:{self.port}", f"[::1]:{self.port}",
+                     f"x.test-name.localhost:{self.port}", "test-name.localhost", "test-name.localhost:1", "evil.example", None):
+            with self.subTest(host=host):
+                self.assertTellsNothing(self.get("/?code=" + s.login_code(self.server.run), Host=host), 403)
+                self.assertTellsNothing(self.get("/api/proof?" + "0" * 32, Host=host), 403)
+                self.assertTellsNothing(self.get("/api/sessions", Host=host, **{"X-Token": "test-token"}), 403)
 
     def test_page_from_before_a_restart_is_told_how_to_open_a_new_one(self):
         for reply in (self.get("/api/sessions", **{"X-Token": "old"}), self.get("/old-pass/")):
@@ -1290,102 +1361,306 @@ class CloudApi(Served):
         self.assertEqual(os.listdir(os.path.dirname(db)), ["cloud.db"])
 
 
-class KeyFile(Base):
+class RunFile(Base):
     def setUp(self):
         super().setUp()
-        self.path = os.path.join(self.tmp, "Library/Application Support/bucina/key")
+        self.path = os.path.join(self.tmp, "Library/Application Support/bucina/running")
 
-    def test_new_key_file_is_private_and_kept(self):
+    def claim(self):
+        f, other = s.claim()
+        if f:
+            f.close()
+        return other
+
+    def test_file_is_private_and_emptied_for_each_run(self):
         self.addCleanup(os.umask, os.umask(0o022))
-        key = s.load_key()
-        self.assertRegex(key, r"^[\w-]{43}$")
+        self.assertIsNone(self.claim())
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
-        self.assertEqual(s.load_key(), key)
+        self.write(self.path, '{"host": "old", "port": 1, "secret": "old"}')  # a crash leaves its record
+        self.assertIsNone(self.claim())
+        self.assertEqual(os.path.getsize(self.path), 0)
 
-    def test_key_file_others_can_read_is_refused(self):
-        s.load_key()
+    def test_file_others_can_read_is_refused(self):
+        self.claim()
         for mode in (0o640, 0o604, 0o620):
             with self.subTest(mode=oct(mode)):
                 os.chmod(self.path, mode)
-                with self.assertRaisesRegex(SystemExit, "Delete this file"):
-                    s.load_key()
+                with self.assertRaisesRegex(SystemExit, "Delete it and start again"):
+                    s.claim()
 
-    def test_symlinked_key_file_is_refused_and_its_target_left_alone(self):
+    def test_symlinked_file_is_refused_and_its_target_left_alone(self):
         target = self.write("elsewhere", "do not overwrite")
         os.chmod(target, 0o600)
         os.makedirs(os.path.dirname(self.path))
         os.symlink(target, self.path)
-        with self.assertRaisesRegex(SystemExit, "Cannot use the access key file"):
-            s.load_key()
+        with self.assertRaisesRegex(SystemExit, "Cannot use the file"):
+            s.claim()
         with open(target) as f:
             self.assertEqual(f.read(), "do not overwrite")
+
+    def test_a_copy_that_does_not_answer_or_is_not_ours_is_not_opened(self):
+        """The lock is taken, but the port in the record belongs to a server that does not know the secret."""
+        asked = []
+
+        class Stranger(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path + str(self.headers))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"0" * 64)
+
+            def log_message(self, *args):
+                pass
+        stranger = ThreadingHTTPServer(("127.0.0.1", 0), Stranger)
+        self.addCleanup(stranger.server_close)
+        self.addCleanup(stranger.shutdown)
+        threading.Thread(target=stranger.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        held, _ = s.claim()
+        self.addCleanup(held.close)
+        for record in ("", '{"host": "x.localhost", "port": %d, "secret": "the-secret"}' % stranger.server_address[1]):
+            with self.subTest(record=record), mock.patch.object(s.time, "monotonic", side_effect=[0, 6]):
+                self.write(self.path, record)
+                with self.assertRaisesRegex(SystemExit, "already running but does not answer"):
+                    s.claim()
+        self.assertEqual(len(asked), 1)
+        self.assertNotIn("the-secret", asked[0])
+
+
+class Address(Base):
+    def test_name_is_random_and_used_only_where_the_system_finds_it_on_this_mac(self):
+        def found(*addresses):
+            return mock.patch.object(s.socket, "getaddrinfo", return_value=[(0, 0, 0, "", (a, 0)) for a in addresses])
+        mac = mock.patch.object(s.sys, "platform", "darwin")
+
+        def darwin(release):
+            return mock.patch.object(s.os, "uname", return_value=mock.Mock(release=release))
+        with mac, darwin("25.0.0"):
+            with found("::1", "127.0.0.1"):
+                names = {s.pick_host() for _ in range(20)}
+                self.assertEqual(len(names), 20)
+                for name in names:
+                    self.assertRegex(name, r"\A[0-9a-f]{32}\.localhost\Z")
+            for addresses in ((), ("192.0.2.1",), ("127.0.0.1", "192.0.2.1")):
+                with self.subTest(addresses=addresses), found(*addresses):
+                    self.assertEqual(s.pick_host(), "127.0.0.1")
+            with mock.patch.object(s.socket, "getaddrinfo", side_effect=socket.gaierror):
+                self.assertEqual(s.pick_host(), "127.0.0.1")
+        with mac, darwin("24.6.0"), found("127.0.0.1") as asked:
+            self.assertEqual(s.pick_host(), "127.0.0.1")
+            asked.assert_not_called()  # it would go to a DNS server
+
+    def test_both_loopback_addresses_are_held_or_the_port_is_not_used(self):
+        def close(server):
+            server.server_close()
+        server = s.listen_anywhere()
+        self.addCleanup(close, server)
+        port = server.server_address[1]
+        for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"), (socket.AF_INET6, "::ffff:127.0.0.1")):
+            for option in (None, socket.SO_REUSEADDR, socket.SO_REUSEPORT):
+                with self.subTest(address=address, option=option), socket.socket(family) as other:
+                    if option:
+                        other.setsockopt(socket.SOL_SOCKET, option, 1)
+                    if family == socket.AF_INET6:
+                        other.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                    with self.assertRaises(OSError):
+                        other.bind((address, port))
+        for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            with self.subTest(taken=address), socket.socket(family) as other:
+                other.bind((address, 0))
+                other.listen()
+                taken = other.getsockname()[1]
+                with self.assertRaises(OSError):
+                    s.listen(taken)
+                with mock.patch.object(s.secrets, "randbelow", side_effect=[taken - 20000, port - 20000, *range(21000, 21040)]):
+                    chosen = s.listen_anywhere()
+                self.addCleanup(close, chosen)
+                self.assertIn(chosen.server_address[1], range(41000, 41040))
+
+    def test_link_goes_to_the_browser_on_stdin_and_only_a_terminal_shows_one(self):
+        run = {"host": "test-name.localhost", "port": 1, "secret": "test-key"}
+        for tty in (True, False):
+            out = io.StringIO()
+            out.isatty = lambda: tty
+            with self.subTest(tty=tty), mock.patch.object(s.subprocess, "run") as ran, redirect_stdout(out):
+                s.show(run, True)
+                self.assertEqual(ran.call_args[0], (["/usr/bin/osascript"],))
+                opened = re.fullmatch(r'open location "http://test-name\.localhost:1/\?code=([\w-]+)"', ran.call_args[1]["input"])[1]
+                if tty:
+                    printed = re.search(r"http://test-name\.localhost:1/\?code=([\w-]+)\n", out.getvalue())[1]
+                    self.assertNotEqual(printed, opened)  # so the printed one still works after the browser used its own
+                else:
+                    self.assertNotIn("test-name", out.getvalue())
+                    self.assertNotIn("code", out.getvalue())
 
 
 class RealServer(Messaging):
     """server.py run as its own process on a free port, with the temp home and fake commands."""
 
-    def launch(self):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
-        self.assertNotEqual(self.port, 4711)
-        server = subprocess.Popen([sys.executable, "-B", "-u", s.__file__, "--port", str(self.port), "--no-open"],
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    def start(self, *args, **popen):
+        server = subprocess.Popen([sys.executable, "-B", "-u", s.__file__, "--no-open", *args],
+                                  **{"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} | popen,
                                   env={"HOME": self.tmp, "PATH": self.bin})
         self.children.add(server.pid)
-        self.addCleanup(server.stdout.close)
+        if server.stdout:
+            self.addCleanup(server.stdout.close)
         self.addCleanup(server.wait, 5)
         self.addCleanup(server.kill)
-        # The second line is printed after the port is bound, so requests can follow it at once.
+        return server
+
+    def launch(self, *args):
+        server = self.start(*args)
+        # The second line is printed after the record is written, so requests can follow it at once.
         output = server.stdout.readline() + server.stdout.readline()
-        self.assertIn(f":{self.port}/".encode(), output, output)
+        self.assertIn(b"Bucina is running.", output)
+        self.run_ = self.record()
+        self.assertNotIn(self.run_["port"], (4711, 4712))
         return server, output
 
-    def fetch(self, method, path, body=None, **headers):
+    def record(self):
+        with open(os.path.join(self.tmp, "Library/Application Support/bucina/running")) as f:
+            return json.load(f)
+
+    def fetch(self, method, path, body=None, address="127.0.0.1", **headers):
+        own = f"{self.run_['host']}:{self.run_['port']}"
         if method == "POST":
-            headers["Origin"] = f"http://127.0.0.1:{self.port}"
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+            headers["Origin"] = f"http://{own}"
+        conn = http.client.HTTPConnection(address, self.run_["port"], timeout=20)
         try:
-            conn.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+            conn.request(method, path, body, {"Host": own} | {k.replace("_", "-"): v for k, v in headers.items()})
             reply = conn.getresponse()
             return reply.status, reply.headers, reply.read()
         finally:
             conn.close()
 
     def sign_in(self):
-        """The page's address, as the key link gives it."""
-        status, headers, _ = self.fetch("GET", "/?key=" + s.load_key())
+        """The page's address, as a login link gives it."""
+        status, headers, _ = self.fetch("GET", "/?code=" + s.login_code(self.run_))
         self.assertEqual(status, 303)
         self.assertRegex(headers["Location"], r"\A/[\w-]{43}/\Z")
         return headers["Location"]
 
-    def test_page_address_from_an_earlier_launch_is_refused(self):
-        server, _ = self.launch()
-        old = self.sign_in()
-        self.assertEqual(self.fetch("GET", old)[0], 200)
-        server.terminate()
+    def token(self, page):
+        return re.search(rb'name="token" content="([\w-]+)"', self.fetch("GET", page)[2])[1].decode()
+
+    def stand_in(self, port):
+        """Another account's program on the port, on both addresses. Returns the list of all it is sent."""
+        got = []
+
+        class Other(BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(f"{self.path}\n{self.headers}")
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        class Other6(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+        servers = [ThreadingHTTPServer(("127.0.0.1", port), Other), Other6(("::1", port), Other)]
+
+        def end():
+            for server in servers:
+                server.shutdown()
+                server.server_close()
+            servers.clear()
+        for server in servers:
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(end)
+        return got, end
+
+    def test_nothing_taken_on_the_old_port_works_against_the_next_run(self):
+        self.write("Library/Application Support/bucina/key", "an older version's key")
+        self.codex_db({"n": 2})
+        server, _ = self.launch("--port", "0")
+        old, page = self.run_, self.sign_in()
+        token, unused = self.token(page), s.login_code(old)
+        self.assertEqual(self.fetch("GET", "/api/sessions", address="::1", X_Token=token)[0], 200)
+        server.kill()  # a crash: the record stays behind
         server.wait(5)
+        self.assertEqual(self.record(), old)
+        got, end = self.stand_in(old["port"])
+        # An open tab goes on asking, and someone opens the unused link. All of it reaches the stand-in.
+        self.fetch("GET", "/api/sessions", X_Token=token)
+        self.fetch("GET", page)
+        self.fetch("GET", "/?code=" + unused)
+        self.assertEqual(len(got), 3)
+        for args in ((), ("--port", str(old["port"]))):  # a new port, and the same one again
+            if args:
+                end()
+            with self.subTest(args=args):
+                server, _ = self.launch(*args)
+                new = self.run_
+                self.assertNotEqual(new["secret"], old["secret"])
+                self.assertEqual(new["port"] == old["port"], bool(args))
+                if old["host"] != "127.0.0.1":  # before macOS 26 the name cannot change
+                    self.assertNotEqual(new["host"], old["host"])
+                action = json.dumps({"tool": "codex", "id": uid(2), "action": "archive"})
+                nonce = "0" * 32
+                for status, _, payload in (self.fetch("GET", "/api/sessions", X_Token=token), self.fetch("GET", page),
+                                           self.fetch("GET", "/?code=" + unused), self.fetch("GET", "/?code=" + old["secret"]),
+                                           self.fetch("POST", "/api/action", action, X_Token=token, Content_Type="application/json")):
+                    self.assertEqual(status, 403)
+                    self.assertNotIn(b"sessions\":", payload)
+                self.assertNotEqual(self.fetch("GET", "/api/proof?" + nonce)[2].decode(), s.proof(old, nonce))
+                self.assertEqual(self.codex_calls(), [])
+                self.assertEqual(self.fetch("GET", self.sign_in())[0], 200)
+                server.terminate()
+                server.wait(5)
+        self.assertEqual(len(got), 3, "a later start sent something to the old port")
+
+    def test_second_launch_opens_the_running_copy_with_a_new_link(self):
         self.launch()
-        self.assertEqual(self.fetch("GET", old)[0], 403)
-        new = self.sign_in()  # the stored key survived the restart
-        self.assertNotEqual(new, old)
-        self.assertEqual(self.fetch("GET", new)[0], 200)
+        first = self.run_
+        ours, theirs = os.openpty()
+        self.addCleanup(os.close, ours)
+        second = self.start("--port", "0", stdout=theirs, stderr=theirs)
+        os.close(theirs)
+        shown = b""
+        while b"For a new one" not in shown:
+            shown += os.read(ours, 4096)
+        self.assertEqual(second.wait(10), 0)
+        self.assertNotIn(b"Starting", shown)
+        host, port, code = re.search(rb"Bucina: http://([\w.]+):(\d+)/\?code=([\w-]+)", shown).groups()
+        self.assertEqual((host.decode(), int(port), self.record()), (first["host"], first["port"], first))
+        self.assertEqual(self.fetch("GET", "/?code=" + code.decode())[0], 303)
+        self.assertEqual(self.fetch("GET", "/?code=" + code.decode())[0], 403)
+
+    def test_two_first_starts_at_once_leave_one_running(self):
+        both = [self.start(), self.start()]
+        output = [server.stdout.readline() for server in both]
+        self.assertEqual(sorted(output), [b"Bucina is running. To open it, run python3 server.py in a terminal.\n",
+                                          b"Starting. Press Ctrl-C to quit.\n"])
+        loser = both[output.index(min(output))]
+        self.assertEqual(loser.wait(10), 0)
+        self.run_ = self.record()
+        self.sign_in()
+
+    def test_port_held_by_another_on_either_address_is_not_used(self):
+        for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            with self.subTest(address=address), socket.socket(family) as other:
+                other.bind((address, 0))
+                other.listen()
+                server = self.start("--port", str(other.getsockname()[1]))
+                self.assertIn(b"Cannot use port", server.communicate(timeout=10)[0])
+                self.assertEqual(server.returncode, 1)
 
     def test_cloud_is_off_until_it_is_turned_on(self):
         self.launch()
-        token = re.search(rb'name="token" content="([\w-]+)"', self.fetch("GET", self.sign_in())[2])[1].decode()
+        token = self.token(self.sign_in())
         status, _, payload = self.fetch("GET", "/api/cloud", X_Token=token)
         self.assertEqual(status, 200)
         self.assertIn(json.loads(payload)["state"], ("off", "unavailable"))  # by whether the packages are installed
-        self.assertEqual(os.listdir(os.path.join(self.tmp, "Library/Application Support/bucina")), ["key"])
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "Library/Application Support/bucina")), ["running"])
 
-    def test_key_page_address_and_message_text_never_appear_in_server_output(self):
+    def test_link_page_address_and_message_text_never_appear_in_server_output(self):
         self.claude(1)
         self.codex_db(self.codex_thread(2, ["task_complete"], True))
         self.fake("codex", "exit 1\n")
         server, output = self.launch()
-        key, address = s.load_key(), self.sign_in()
-        self.assertEqual(self.fetch("GET", "/?key=" + key + "x")[0], 403)
+        code, address = s.login_code(self.run_), self.sign_in()
+        self.assertEqual(self.fetch("GET", "/?code=" + code + "x")[0], 403)
         page = self.fetch("GET", address)[2]
         for method in ("HEAD", "OPTIONS", "PUT", "POST"):  # none of these may repeat the address
             status, headers, payload = self.fetch(method, address, "{}")
@@ -1398,7 +1673,7 @@ class RealServer(Messaging):
         self.fetch("POST", "/api/send", "{private-words", X_Token=token, Content_Type="application/json")
         server.terminate()
         output += server.communicate(timeout=10)[0]
-        for secret in (key, address.strip("/"), token, "private-words"):
+        for secret in (code, self.run_["host"], self.run_["secret"], address.strip("/"), token, "private-words"):
             self.assertNotIn(secret.encode(), output)
 
 
@@ -1682,48 +1957,37 @@ class Demo(Base):
         touched = list(seen)  # before reading the calls log, which is itself an open
         self.assertEqual((touched, self.opened, self.calls()), ([], [], []))
 
-    def test_the_demo_has_its_own_port_and_key_and_never_looks_for_the_real_dashboard(self):
-        def forbidden(*args):
-            raise AssertionError("the demo used the real dashboard's files")
-        ports = []
-
-        def taken(address, handler):
-            ports.append(address[1])
-            raise OSError(s.errno.EADDRINUSE, "Address already in use")
-        with mock.patch.object(sys, "argv", ["server.py", "--demo"]), mock.patch.object(s, "load_key", forbidden), \
-                mock.patch.object(s, "already_running", forbidden), mock.patch.object(s, "ThreadingHTTPServer", taken):
-            with self.assertRaisesRegex(SystemExit, "Cannot use port 4712"):
-                s.main()
-        self.assertEqual(ports, [4712])
-
-
 class DemoServer(Messaging):
     """--demo run as its own process, with real-looking data in its home that it must not show."""
 
-    def test_demo_serves_invented_sessions_under_its_own_key(self):
+    def test_demo_serves_invented_sessions_at_its_own_address(self):
         self.claude_transcript(1)
         self.claude(2)
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        server = subprocess.Popen([sys.executable, "-B", "-u", s.__file__, "--demo", "--no-open", "--port", str(port)],
-                                  stdout=subprocess.PIPE, env={"HOME": self.tmp, "PATH": self.bin})
-        self.children.add(server.pid)
-        self.addCleanup(server.stdout.close)
-        self.addCleanup(server.wait, 5)
-        self.addCleanup(server.kill)
-        output = server.stdout.readline() + server.stdout.readline()
-        key = re.search(rb"\?key=([\w-]+)", output)[1].decode()
+        own = os.path.join(self.tmp, "Library/Application Support/bucina/running")
+        self.write(own, "the real dashboard's")
+        servers = [subprocess.Popen([sys.executable, "-B", "-u", s.__file__, "--demo", "--no-open"],
+                                    stdout=subprocess.PIPE, env={"HOME": self.tmp, "PATH": self.bin}) for _ in range(2)]
+        found = []
+        for server in servers:  # two at once, each with its own address
+            self.children.add(server.pid)
+            self.addCleanup(server.stdout.close)
+            self.addCleanup(server.wait, 5)
+            self.addCleanup(server.kill)
+            output = server.stdout.readline() + server.stdout.readline()
+            found.append(re.search(rb"http://([\w.]+):(\d+)/\?code=([\w-]+)", output).groups())
+        (host, port, code), other = [[part.decode() for part in link] for link in found]
+        self.assertNotEqual(port, other[1])
 
         def get(path, **headers):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)
             try:
-                conn.request("GET", path, headers=headers)
+                conn.request("GET", path, headers={"Host": f"{host}:{port}"} | headers)
                 reply = conn.getresponse()
                 return reply.status, reply.headers, reply.read()
             finally:
                 conn.close()
-        status, headers, _ = get("/?key=" + key)
+        self.assertEqual(get("/?code=" + other[2])[0], 403)
+        status, headers, _ = get("/?code=" + code)
         self.assertEqual((status, headers["Set-Cookie"]), (303, None))
         self.assertEqual((get("/")[0], get("/api/sessions")[0]), (403, 403))
         page = get(headers["Location"])[2]
@@ -1734,7 +1998,9 @@ class DemoServer(Messaging):
         self.assertTrue(reply["demo"])
         self.assertNotIn(b"Fix the parser", payload)
         self.assertNotIn(self.tmp.encode(), payload)
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "Library")), "the demo made a key file")
+        with open(own) as f:
+            self.assertEqual(f.read(), "the real dashboard's")
+        self.assertEqual(os.listdir(os.path.dirname(own)), ["running"])
         self.assertEqual(self.calls(), [])
 
 

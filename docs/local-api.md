@@ -1,34 +1,49 @@
 # Contract between server.py and index.html (both sides follow this exactly)
 
-Server: `python3 server.py [--port 4711] [--no-open] [--demo]`, binds 127.0.0.1 only. Installed with
+Server: `python3 server.py [--port N] [--no-open] [--demo]`, binds 127.0.0.1 and ::1 only. Installed with
 `uv tool install <repo>` (or `<repo>[cloud]`, which needs Python 3.11 or later) it is the command `bucina`,
 with the same flags.
 
 ## Demo (`--demo`)
-Invented sessions of all five tools in every state. No session file or key file is read and no agent program is started:
+Invented sessions of all five tools in every state. No session file or `running` file is read and no agent program is started:
 send, stop, resume and archive only change the invented rows in memory, and reply in the same shapes as real ones.
-Default port 4712 and its own key (made at each launch, printed as part of the link), so it can run beside the real
-dashboard. It opens the browser unless `--no-open` is given.
+It has its own address and secret, so it can run beside the real dashboard. Its link is printed even when the output is
+not a terminal. It opens the browser unless `--no-open` is given.
 
-## Access key
-Other accounts on this Mac can reach the port, so everything needs a key, kept in
-`~/Library/Application Support/bucina/key` (mode 0600, made on first start, kept across restarts).
-- `python3 server.py` opens `http://127.0.0.1:4711/?key=...`. Run again while it is running, it just opens the page.
-- GET /?key=<valid> -> 303 to `/<pass>/`, the page. The pass is random and made anew at each server launch. The key link
-  can be bookmarked and opened in several tabs; the page's own address works until the server stops, reloads included.
-- There is no cookie. Browsers send cookies to every port on 127.0.0.1, so any local server the user visits would get one.
+## Access
+Other accounts on this Mac can reach the port, and can take it once the server stops. So everything that opens the
+dashboard is made at each start and dies with the process: the host name, the port, the login codes, the page's address
+and the token.
+- Address: `http://<32 hex digits>.localhost:<port>/`. The random name gives each run its own browser origin, so a service
+  worker that another program left on some port never sees this run. A random port alone is not enough: in Chromium, one
+  visited page left workers on 200 ports in 3.4 seconds.
+- Such names need macOS 26 or later, where the system answers them itself (https://bugs.webkit.org/show_bug.cgi?id=160504).
+  On an older one, or if the system does not resolve the name to this Mac, the host is `127.0.0.1`.
+- The port is random from 20000 up, or `--port N`. The server holds it on both 127.0.0.1 and ::1, and does not use a port
+  that is taken on either, because a browser may try either one.
+- Only a request whose Host is exactly this run's name and port is answered. Any other -> 403.
+- `~/Library/Application Support/bucina/running` (mode 0600) holds `{"host", "port", "secret"}`. The server keeps an `flock`
+  on it until it ends, so a free lock means that a record is stale. A second `python3 server.py` finds the lock taken, checks
+  that the server at that port knows the secret (`GET /api/proof?<32 hex digits>`, internal), and opens the page with a code
+  it makes itself. It ignores its own `--port` and `--relay`. If there is no such answer within 5 seconds, it says so and ends.
+- GET /?code=<valid> -> 303 to `/<pass>/`, the page. A code is `<expiry>-<32 hex digits>-<HMAC-SHA256 with the secret>`, works
+  once, and expires after 2 minutes. The browser gets its link through the standard input of `osascript`, never a command line.
+  A terminal also shows a link, with a code of its own. Other output, such as a log file, gets neither name nor code.
+- The page's address works until the server stops, for reloads and more tabs.
+- There is no cookie. Browsers send cookies to every port on a host, so any local server the user visits would get one.
 - The page's address is a secret: do not log it or put it in a link. No answer but the redirect contains it, and
   `Referrer-Policy: no-referrer` keeps it from other sites. `Cross-Origin-Opener-Policy: same-origin` and a ban on framing
   keep other pages from holding on to this one.
-- Any other page address -> 403 with one line of plain text. The API without the right X-Token -> 403
-  `{"ok": false, "error": ...}` with the same words:
-  "Run python3 server.py again to open the dashboard." (naming the installed command and flags when those were used)
+- Any other page address, and a used or old code -> 403 with one line of plain text:
+  "This link no longer works. Run python3 server.py again to open the dashboard."
+  The API without the right X-Token -> 403 `{"ok": false, "error": "Run python3 server.py again to open the dashboard."}`.
+  Both name the installed command, and `--demo`, when those were used.
 - Every POST also needs the header `Origin: http://<the Host>`, which browsers send by themselves. Without it -> 403.
-- What this cannot stop: a program, also one of another account, that takes the port while the dashboard is not running. If
-  the browser opens this address then, a bookmarked key link gives it the key, and any visit lets it leave a service worker
-  behind. That worker gets the key the next time the dashboard is opened in that browser, without any bookmark, and can
-  then act as the page.
-- GET /api/proof?<32 hex digits> is internal (a second `server.py` checks that the port is held by the first).
+- What this cannot stop:
+  - A tab left open after the server stops keeps asking its old address. A program that takes that port gets a dead token,
+    but it can show invented sessions in the tab and read what is typed there.
+  - Where the host is `127.0.0.1`, a program that got the browser to visit very many ports beforehand can have a service
+    worker on the one that is picked. With `--port` it needs only that one. The worker gets the login code and can act as the page.
 
 ## GET /<pass>/
 Returns index.html with the literal string `__TOKEN__` replaced by a per-launch random token.
@@ -89,6 +104,8 @@ Body {"sendId": "<lower-case uuid, new for each send; crypto.randomUUID()>", "te
 
 - 200 does not mean every send worked: check each `ok`. `ok: true` means sent, not read. Claude reads it at once when
   idle, or between steps when busy (one that skips permission prompts holds it for approval and may drop it); Codex within about 10 s when idle, or after its turn.
+  Codex gets the text on the standard input of `codex app-server` (experimental method `thread/queue/add`), because other
+  accounts can read a command line. A Codex without that method -> an error for that session, and nothing is sent.
 - Antigravity and Grok lose messages sent from another app without saying so, so they are never `canMessage` and a
   send to one fails with "<tool> can lose messages sent from another app, so open it to reply. Nothing was sent."
 - text: not blank, at most 10,000 characters, sent exactly as typed. No NUL. (JavaScript's .length never counts fewer
