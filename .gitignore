@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+node_modules/
+.wrangler/
+.dev.vars
+.env*
+dist/
+build/
+*.egg-info/
+.venv/
+.DS_Store
+key
+.claude/
+.impeccable/
+/launch/
+/PRODUCT.md
+.vercel/

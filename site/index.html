@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Bucina: every coding agent on your Mac in one place</title>
+<meta name="description" content="A free, open-source Mac dashboard for your coding agent sessions. See which ones need you, and message your open Claude Code and Codex sessions at once.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Bucina: every coding agent on your Mac in one place">
+<meta property="og:description" content="See which sessions need you. Message your open Claude Code and Codex sessions at once. Free and open source.">
+<meta property="og:image" content="https://bucina.vercel.app/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bucina: see every coding agent in one place, with a screenshot of the sessions list.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<style>
+/* Colours and type are the app's own (app/index.html). */
+:root {
+  color-scheme: light dark;
+  --bg: #FAF9F5; --ink: #141413; --muted: #5E5D59; --line: #E3E1D8;
+  --quiet: #EFEDE4; --soft: #F3F0E6; --clay: #A0452A; --edge: #87867F;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141413; --ink: #FAF9F5; --muted: #B0AEA5; --line: #34332F;
+    --quiet: #2B2A27; --soft: #242320; --clay: #E08A68; --edge: #7D7C75; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1.0625rem/1.55 Helvetica, Arial, sans-serif; overflow-wrap: break-word; }
+::selection { background: var(--ink); color: var(--bg); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+a { color: inherit; text-decoration-color: var(--clay); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+a:hover { text-decoration-thickness: 3px; }
+.wrap { max-width: 62.5rem; margin-inline: auto; padding-inline: 1.25rem; }
+h1, h2, h3, p, figure, dl, dd, ol { margin: 0; }
+h1, h2 { font-family: Georgia, serif; font-weight: 400; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 1.1rem + 3.4vw, 3.25rem); line-height: 1.12; letter-spacing: -0.015em; }
+h2 { font-size: clamp(1.625rem, 1.3rem + 1.2vw, 2.125rem); line-height: 1.2; }
+h3 { font-size: 1.0625rem; }
+p { max-width: 68ch; text-wrap: pretty; }
+.muted { color: var(--muted); }
+
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; padding-block: 1.5rem; font: 1.375rem/1 Georgia, serif; }
+header p { font: 0.875rem/1.4 Helvetica, Arial, sans-serif; color: var(--muted); }
+
+h1 span { display: block; }
+.lede { margin-top: 0.75rem; color: var(--muted); max-width: 62ch; }
+.install { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.5rem; margin-top: 1.25rem; }
+code { font: 0.875rem/1.5 ui-monospace, Menlo, monospace; }
+p code { white-space: nowrap; }
+.cmd { display: flex; align-items: center; min-width: 0; min-height: 2.75rem; padding: 0.5rem 0.875rem; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; user-select: all; overflow-wrap: anywhere; }
+button { min-height: 2.75rem; min-width: 6rem; padding: 0.5rem 1.125rem; font: 600 1rem/1.2 Helvetica, Arial, sans-serif; color: var(--bg); background: var(--ink); border: 1px solid var(--ink); border-radius: 8px; cursor: pointer; }
+button:hover { opacity: 0.86; }
+.try { margin-top: 0.625rem; font-size: 0.9375rem; color: var(--muted); }
+.try + .try { margin-top: 0.25rem; }
+.try code { color: var(--ink); user-select: all; }
+#copied:not(:empty) { margin-top: 0.375rem; font-size: 0.9375rem; font-weight: 600; }
+
+picture, img { display: block; }
+img { max-width: 100%; height: auto; }
+/* Product images sit on a mat so they read as pictures, not live controls. */
+.shot picture { padding: clamp(0.75rem, 4vw, 3rem); background: var(--quiet); border-radius: 16px; }
+.shot img { width: 100%; border-radius: 10px; }
+.phone .shot picture { padding: 1rem; }
+/* The message box is close to the mat in colour, so its mat is one step darker in light mode. */
+.shot.msg picture { background: var(--line); }
+@media (prefers-color-scheme: dark) { .shot.msg picture { background: var(--quiet); } }
+/* The message box draws its own edge: match its 10px corner at any scale so nothing doubles or clips. */
+.msg img { border-radius: 1.09% / 3.03%; }
+@media (max-width: 39.9375rem) { .msg img { border-radius: 2.85% / 2.45%; } }
+.hero { margin-top: 2rem; }
+figcaption { margin-top: 0.625rem; font-size: 0.875rem; color: var(--muted); }
+
+section { margin-top: 6rem; }
+section > h2 { margin-bottom: 1.5rem; }
+.does { display: grid; gap: 1.5rem 2.5rem; margin-bottom: 2.5rem; }
+@media (min-width: 52rem) { .does { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.does p { margin-top: 0.375rem; color: var(--muted); }
+
+.scroll { overflow-x: auto; }
+table { width: 100%; max-width: 44rem; border-collapse: collapse; text-align: left; }
+th, td { padding: 0.75rem 0.75rem 0.75rem 0; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; overflow-wrap: normal; }
+thead th { font-size: 0.875rem; color: var(--muted); border-bottom-color: var(--edge); }
+.after { margin-top: 1rem; }
+
+.phone { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 21rem); gap: 2rem 4rem; align-items: start; }
+.phone p + p { margin-top: 1rem; }
+ol { margin-block: 1.25rem; padding-left: 1.25rem; }
+li + li { margin-top: 0.375rem; }
+li::marker { color: var(--muted); }
+.phone figure { justify-self: center; width: 100%; max-width: 21rem; }
+
+.limits > div { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 0.25rem 2rem; padding: 1rem 0; border-top: 1px solid var(--line); }
+.limits > div:last-child { border-bottom: 1px solid var(--line); }
+.limits dt { font-weight: 600; }
+.limits dd { max-width: 62ch; }
+.limits + p { margin-top: 1.25rem; }
+
+footer { margin-top: 6rem; padding-bottom: 3rem; font-size: 0.9375rem; color: var(--muted); }
+footer p:first-child { max-width: none; padding-top: 2rem; border-top: 1px solid var(--line); }
+footer p + p { margin-top: 0.5rem; }
+
+@media (max-width: 47.9375rem) {
+  .phone, .limits > div { grid-template-columns: minmax(0, 1fr); }
+  section, footer { margin-top: 4rem; }
+}
+@media (max-width: 39.9375rem) {
+  header { padding-block: 0.875rem; }
+  .cmd, .install button { width: 100%; }
+  .hero { margin-top: 1.5rem; }
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <span>Bucina</span>
+  <p>A bucina was the Roman army’s signal horn.</p>
+</header>
+
+<main class="wrap">
+  <h1><span>See every coding agent in one place.</span> <span>Message many at once.</span></h1>
+  <p class="lede">A free, open-source Mac dashboard for Claude Code, Codex, Gemini, Antigravity and Grok. Message open Claude Code and Codex sessions, optionally from your phone.</p>
+
+  <div class="install">
+    <!-- The one place the command appears; Copy reads it from here. -->
+    <code class="cmd" id="cmd">uv tool install git+https://github.com/VikramMenon09/bucina</code>
+    <button type="button" id="copy" hidden>Copy</button>
+  </div>
+  <p id="copied" role="status"></p>
+  <p class="try">Run it in Terminal on your Mac. It needs <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>. Then <code>bucina</code> starts the app.</p>
+  <p class="try">Try it with invented data: <code>bucina --demo</code></p>
+
+  <figure class="shot hero">
+    <picture>
+      <source media="(max-width: 39.9375rem) and (prefers-color-scheme: dark)" srcset="img/list-narrow-dark.webp" width="750" height="930">
+      <source media="(max-width: 39.9375rem)" srcset="img/list-narrow-light.webp" width="750" height="930">
+      <source media="(prefers-color-scheme: dark)" srcset="img/list-dark.webp" width="1920" height="1700">
+      <img src="img/list-light.webp" width="1920" height="1700" fetchpriority="high" alt="The sessions list, headed “Two sessions need you”. Two sessions are listed under Needs you, each with its title, agent, project folder and when it was last active.">
+    </picture>
+    <figcaption>The dashboard in demo mode. These sessions are invented.</figcaption>
+  </figure>
+
+  <section aria-labelledby="does">
+    <h2 id="does">What it does</h2>
+    <div class="does">
+      <div>
+        <h3>See what needs you</h3>
+        <p>Sessions waiting on you are at the top. Each one shows its agent and project.</p>
+      </div>
+      <div>
+        <h3>Message one or many</h3>
+        <p>Write once and send to the open Claude Code and Codex sessions you choose, or to all of them.</p>
+      </div>
+      <div>
+        <h3>Act on your Mac</h3>
+        <p>Resume a saved session in Terminal. Stop a Claude Code session. Archive a saved Codex session.</p>
+      </div>
+    </div>
+    <figure class="shot msg">
+      <picture>
+        <source media="(max-width: 39.9375rem) and (prefers-color-scheme: dark)" srcset="img/message-narrow-dark.webp" width="702" height="816">
+        <source media="(max-width: 39.9375rem)" srcset="img/message-narrow-light.webp" width="702" height="816">
+        <source media="(prefers-color-scheme: dark)" srcset="img/message-dark.webp" width="1840" height="660">
+        <img src="img/message-light.webp" width="1840" height="660" loading="lazy" alt="The message box with the text “Run the tests before you commit, and tell me what fails.” and a button reading “Send to 4 sessions”. A note says three running sessions cannot receive messages.">
+      </picture>
+      <figcaption>One message to four sessions, in demo mode.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="agents">
+    <h2 id="agents">Which agents</h2>
+    <div class="scroll" role="region" aria-labelledby="agents" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Agent</th><th scope="col">See sessions</th><th scope="col">Send messages</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Claude Code</th><td>Yes</td><td>Yes, to open sessions</td></tr>
+        <tr><th scope="row">Codex</th><td>Yes</td><td>Yes, to open sessions</td></tr>
+        <tr><th scope="row">Gemini</th><td>Yes</td><td class="muted">No, view only</td></tr>
+        <tr><th scope="row">Antigravity</th><td>Yes</td><td class="muted">No, view only</td></tr>
+        <tr><th scope="row">Grok</th><td>Yes</td><td class="muted">No, view only</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="after">Gemini, Antigravity and Grok cannot be messaged yet. Antigravity and Grok can lose messages sent from another app, so open the session there to reply.</p>
+  </section>
+
+  <section aria-labelledby="phone">
+    <h2 id="phone">From your phone</h2>
+    <div class="phone">
+      <div>
+        <p>Optional, and off until you turn it on.</p>
+        <ol>
+          <li>Pair by scanning a QR code or typing a code.</li>
+          <li>Check that your phone and Mac show the same number.</li>
+          <li>Approve the phone on your Mac.</li>
+        </ol>
+        <p>Messages are end-to-end encrypted. The relay passes on messages it cannot read.</p>
+        <p>A phone can view and send. It cannot stop, resume or archive.</p>
+        <p>You need a relay, and none is built in. Its code is in the <code>relay</code> folder of <a href="https://github.com/VikramMenon09/bucina">Bucina’s source repository</a>, not in the installed app. Run your own and give Bucina its address with <code>--relay</code>. The dashboard shows how to install the extra packages.</p>
+      </div>
+      <figure class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="img/phone-dark.webp" width="375" height="768">
+          <img src="img/phone-light.webp" width="375" height="768" loading="lazy" alt="The phone page: a list of sessions under Needs you and Working, a Message all button, and a connected Mac named Studio Mac.">
+        </picture>
+        <figcaption>The phone page, with invented sessions.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="limits">
+    <h2 id="limits">Limits</h2>
+    <dl class="limits">
+      <div><dt>Mac</dt><dd>Bucina runs on Mac. Phone access needs Apple silicon and Python 3.11 or newer.</dd></div>
+      <div><dt>What the relay sees</dt><dd>IP addresses, device ids and roles, times, message sizes and daily counts.</dd></div>
+      <div><dt>Who runs the relay</dt><dd>They also serve the phone page. A changed page could read what you see and send messages as you. Run a relay you trust, such as your own.</dd></div>
+      <div><dt>A paired phone</dt><dd>A message can make an agent run code, so treat a paired phone like a key to your Mac.</dd></div>
+      <div><dt>Delivery</dt><dd>Sent does not mean read. A Claude Code session that skips permission prompts may hold a message and then drop it.</dd></div>
+      <div><dt>Status</dt><dd>For Codex, Antigravity and Grok, a running session’s status is worked out by Bucina, not reported by the agent.</dd></div>
+    </dl>
+    <p><a href="privacy.html">Read the privacy page</a></p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Bucina is open source under the MIT License. It is independent and not affiliated with Anthropic, OpenAI, Google or xAI.</p>
+</footer>
+
+<script>
+  const button = document.getElementById('copy'), cmd = document.getElementById('cmd'), said = document.getElementById('copied');
+  button.hidden = false;
+  const done = () => {
+    button.textContent = 'Copied';
+    said.textContent = '';
+    setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+  };
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(cmd.textContent);
+      done();
+    } catch {
+      // Some in-app browsers refuse the clipboard API but still copy a selection.
+      getSelection().selectAllChildren(cmd);
+      if (document.execCommand('copy')) done();
+      else said.textContent = 'Copy did not work here. The command is selected, so copy it yourself.';
+    }
+  });
+</script>
+</body>
+</html>

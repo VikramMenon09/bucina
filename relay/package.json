@@ -1,0 +1,19 @@
+{
+  "name": "bucina-relay",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "vitest run && node --test test/*.mjs",
+    "build": "node build.mjs",
+    "dev": "wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

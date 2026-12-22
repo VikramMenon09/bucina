@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.27"]  # the first to know license-files
+build-backend = "hatchling.build"
+
+[project]
+name = "bucina"
+version = "0.1.0"
+description = "Dashboard for the AI coding agent sessions on this Mac."
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+# The same exact versions as app/requirements-cloud.txt, which also has the hashes: an extra cannot carry those.
+cloud = ["cryptography==51.0.1", "websockets==17.4", "segno==1.6.6", "cffi==2.1.1", "pycparser==3.12"]
+
+[project.scripts]
+bucina = "bucina.launch:main"
+
+# app/ is installed as one folder, so index.html and any module added beside server.py come with it.
+[tool.hatch.build.targets.wheel]
+only-include = ["app"]
+sources = { "app" = "bucina" }
+exclude = ["app/.venv", "app/test_*.py", "__pycache__"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["app", "LICENSE"]
+exclude = ["app/.venv", "__pycache__"]

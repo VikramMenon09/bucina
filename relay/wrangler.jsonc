@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bucina-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  // New Workers log by default, and logs would hold ids.
+  "observability": { "enabled": false },
+  // Built by build.mjs. Files here are served without running the Worker.
+  "assets": { "directory": "./dist" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "GROUP", "class_name": "Group" },
+      { "name": "PAIR", "class_name": "Pair" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Group", "Pair"] }],
+  // Per IP and per Cloudflare location, so approximate. namespace_id must be unused in your account.
+  "ratelimits": [
+    { "name": "CREATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SOCKET_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Privacy: Bucina</title>
+<meta name="description" content="What leaves your Mac when you use Bucina, with phone access off and on.">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<style>
+/* Colours and type are the app's own (app/index.html). */
+:root {
+  color-scheme: light dark;
+  --bg: #FAF9F5; --ink: #141413; --muted: #5E5D59; --line: #E3E1D8;
+  --quiet: #EFEDE4; --soft: #F3F0E6; --clay: #A0452A; --edge: #87867F;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141413; --ink: #FAF9F5; --muted: #B0AEA5; --line: #34332F;
+    --quiet: #2B2A27; --soft: #242320; --clay: #E08A68; --edge: #7D7C75; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1.0625rem/1.55 Helvetica, Arial, sans-serif; overflow-wrap: break-word; }
+::selection { background: var(--ink); color: var(--bg); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+a { color: inherit; text-decoration-color: var(--clay); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+a:hover { text-decoration-thickness: 3px; }
+.wrap { max-width: 62.5rem; margin-inline: auto; padding-inline: 1.25rem; }
+h1, h2, h3, p, figure, dl, dd, ol { margin: 0; }
+h1, h2 { font-family: Georgia, serif; font-weight: 400; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 1.1rem + 3.4vw, 3.25rem); line-height: 1.12; letter-spacing: -0.015em; }
+h2 { font-size: clamp(1.625rem, 1.3rem + 1.2vw, 2.125rem); line-height: 1.2; }
+h3 { font-size: 1.0625rem; }
+p { max-width: 68ch; text-wrap: pretty; }
+.muted { color: var(--muted); }
+
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; padding-block: 1.5rem; font: 1.375rem/1 Georgia, serif; }
+header p { font: 0.875rem/1.4 Helvetica, Arial, sans-serif; color: var(--muted); }
+
+header a { text-decoration: none; }
+header a:hover { text-decoration: underline; }
+/* Narrower reading column, left edge in line with the header. */
+main > * { max-width: 44rem; }
+.date { margin-top: 0.5rem; color: var(--muted); font-size: 0.9375rem; }
+section { margin-top: 3rem; }
+section > h2 { margin-bottom: 1rem; }
+h3 { margin: 1.5rem 0 0.375rem; }
+p + p, ul + p { margin-top: 0.75rem; }
+ul { margin: 0.75rem 0 0; padding-left: 1.25rem; }
+li { max-width: 68ch; }
+li + li { margin-top: 0.5rem; }
+li::marker { color: var(--muted); }
+.summary { margin: 0; }
+.summary > div { padding: 1rem 0; border-top: 1px solid var(--line); }
+.summary > div:last-child { border-bottom: 1px solid var(--line); }
+.summary dt { font-weight: 600; }
+.summary dd { margin-top: 0.25rem; max-width: 68ch; }
+footer { margin-top: 6rem; padding-bottom: 3rem; font-size: 0.9375rem; color: var(--muted); }
+footer p:first-child { max-width: none; padding-top: 2rem; border-top: 1px solid var(--line); }
+footer p + p { margin-top: 0.5rem; }
+
+@media (max-width: 47.9375rem) { footer { margin-top: 4rem; } }
+@media (max-width: 39.9375rem) { header { padding-block: 0.875rem; } }
+.summary + p { margin-top: 1rem; }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <a href="index.html">Bucina</a>
+  <p>A bucina was the Roman army’s signal horn.</p>
+</header>
+
+<main class="wrap">
+  <h1>Privacy</h1>
+  <p class="date">Last updated December 22, 2026</p>
+
+  <section aria-labelledby="leaves">
+    <h2 id="leaves">What leaves your Mac</h2>
+    <dl class="summary">
+      <div>
+        <dt>Phone access off (how it starts)</dt>
+        <dd>Bucina itself sends nothing over the internet. It has no accounts and no analytics.</dd>
+      </div>
+      <div>
+        <dt>Phone access on</dt>
+        <dd>Session titles, project names and models go to your paired phones through a relay, with each session’s status and recent activity time. Titles often contain the first thing you typed.</dd>
+      </div>
+      <div>
+        <dt>Messages you send</dt>
+        <dd>A message goes to the agent you chose, which handles it under its own company’s terms.</dd>
+      </div>
+    </dl>
+    <p>To build the list, Bucina reads the session files that the coding agents already keep on this Mac.</p>
+  </section>
+
+  <section aria-labelledby="access">
+    <h2 id="access">Phone and second computer access</h2>
+    <p>This is optional. It goes through a relay that you choose.</p>
+
+    <h3>What the relay can and cannot do</h3>
+    <p>The relay cannot read your message text or your session list. It can:</p>
+    <ul>
+      <li>See IP addresses, device ids and roles, times, message sizes and daily counts for each device.</li>
+      <li>Delay a message by up to about 75 seconds.</li>
+      <li>Block messages.</li>
+      <li>Show an old list for a while.</li>
+    </ul>
+    <p>Whoever runs the relay also serves the phone page and could change it. Use a relay you run or trust.</p>
+
+    <h3>Your phone</h3>
+    <p>A message can make an agent run code. Anyone holding your unlocked phone could do that.</p>
+
+    <h3>A second computer</h3>
+    <p>A computer you add:</p>
+    <ul>
+      <li>Can read messages sent to it.</li>
+      <li>Can show your phones false sessions.</li>
+      <li>Accepts your phones.</li>
+    </ul>
+
+    <h3>Pairing codes</h3>
+    <p>A pairing link or code from someone else would connect you to their computer. Only use a code you just saw on your own.</p>
+  </section>
+
+  <section aria-labelledby="limits">
+    <h2 id="limits">Limits</h2>
+    <ul>
+      <li>Backups of your Mac include the keys for phone access and the device list.</li>
+      <li>Other accounts on the same Mac can briefly see the text of a Codex message.</li>
+      <li>Any program running as you can read what Bucina can.</li>
+      <li>A program from another account could take Bucina’s port while Bucina is stopped. If you then open a saved Bucina link that contains the access key, that program gets the key. It could also leave code in your browser that gets the key the next time you open Bucina there.</li>
+      <li>Heavy traffic can take a shared relay offline for the rest of the day. The dashboard on your Mac keeps working.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="remove">
+    <h2 id="remove">Remove devices or turn it off</h2>
+    <h3>Remove a device</h3>
+    <p>On the computer where you turned phone access on, open <b>Phone access</b> and choose <b>Remove</b> next to the device.</p>
+    <p>It takes effect at once on that computer. Other computers learn when they connect, and the relay can delay that news. A message already on its way may still arrive.</p>
+    <h3>Turn it off</h3>
+    <p>Open <b>Phone access</b> and choose <b>Turn off</b>. On the computer where you turned it on, every device must then be paired again. On an added computer, only that computer leaves.</p>
+    <p>If a computer is lost or stolen, and it is the one where you turned phone access on, also turn it off on every other computer.</p>
+    <h3>On the phone</h3>
+    <p><b>Forget this phone</b> erases the phone’s keys. Your computer still lists the phone until you remove it there.</p>
+  </section>
+
+  <section aria-labelledby="contact">
+    <h2 id="contact">Contact</h2>
+    <p>Report security problems <a href="https://github.com/VikramMenon09/bucina/security/advisories/new">privately on GitHub</a>. For anything else, <a href="https://github.com/VikramMenon09/bucina/issues">open an issue</a>.</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Bucina is open source under the MIT License. It is independent and not affiliated with Anthropic, OpenAI, Google or xAI.</p>
+  <p><a href="index.html">Back to Bucina</a></p>
+</footer>
+</body>
+</html>

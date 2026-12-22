@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="token" content="__TOKEN__">
+<title>Bucina</title>
+<style nonce="__NONCE__">
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#FAF9F5, #141413);
+  --ink: light-dark(#141413, #FAF9F5);
+  --muted: light-dark(#5E5D59, #B0AEA5);
+  --line: light-dark(#E3E1D8, #34332F);
+  --quiet: light-dark(#EFEDE4, #2B2A27);
+  --soft: light-dark(#F3F0E6, #242320);
+  --clay: light-dark(#A0452A, #E08A68);
+  --danger: light-dark(#B3261E, #FF9A8F);
+  --edge: light-dark(#87867F, #7D7C75);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 0.9375rem/1.4 Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+::selection { background: var(--ink); color: var(--bg); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.wrap { max-width: 60rem; margin: 0 auto; padding: 0 1.25rem 3rem; }
+h1, h2, p { margin: 0; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; padding: 2rem 0 1.25rem; }
+h1 { font: 400 1.75rem/1.2 Georgia, serif; }
+h2 { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+
+button, .btn, input, textarea { font: inherit; color: inherit; border: 1px solid transparent; border-radius: 8px; }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2rem; padding: 0.25rem 0.75rem; background: var(--quiet); cursor: pointer; text-decoration: none; white-space: nowrap; }
+button:hover, .btn:hover { border-color: var(--edge); }
+.primary { background: var(--ink); color: var(--bg); font-weight: 600; }
+.primary:hover { border-color: var(--ink); opacity: 0.88; }
+button[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.danger, .danger:hover { background: var(--danger); color: var(--bg); font-weight: 600; }
+.text { background: none; padding-inline: 0.25rem; text-decoration: underline; text-underline-offset: 3px; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.filters button { background: none; border: 0; border-radius: 4px; padding: 0.25rem 0.125rem; color: var(--muted); }
+.filters button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+input[type="search"] { -webkit-appearance: none; appearance: none; width: 16rem; max-width: 100%; min-height: 2rem; margin-left: auto; padding: 0.25rem 0.625rem; background: var(--bg); border-color: var(--edge); }
+input::placeholder { color: var(--muted); opacity: 1; }
+
+.notice { margin-top: 1rem; padding: 0.75rem 1rem; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.notice.bad { border-color: var(--danger); }
+
+section h2 { margin: 1.75rem 0 0.375rem; }
+ul { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 4.25rem 4.25rem; grid-template-areas: "body when open more" "panel panel panel panel" "msg msg msg msg"; align-items: center; column-gap: 0.5rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.row:last-child { border-bottom: 1px solid var(--line); }
+.body { grid-area: body; min-width: 0; }
+.title, .pick b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; }
+.meta, .when { color: var(--muted); font-size: 0.875rem; }
+.meta { overflow-wrap: anywhere; }
+.when { grid-area: when; text-align: right; white-space: nowrap; }
+.open { grid-area: open; }
+.mo { grid-area: more; background: none; }
+.mo[aria-expanded="true"] { border-color: var(--edge); }
+[data-group="waiting"] h2 { color: var(--clay); }
+[data-group="waiting"] .row { margin-bottom: 0.5rem; padding: 0.875rem 1rem; background: var(--soft); border: 0; border-radius: 10px; }
+.panel { grid-area: panel; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-top: 0.625rem; padding: 0.625rem 0.75rem; background: var(--soft); border-radius: 8px; }
+[data-group="waiting"] .panel, [data-group="waiting"] .msg:not(:empty) { background: var(--bg); }
+.details { flex: 1 1 18rem; font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+.panel .acts button { border-color: var(--line); }
+.panel .acts .danger { border-color: var(--danger); }
+.panel.ask .details { color: var(--ink); }
+.msg { grid-area: msg; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; overflow-wrap: anywhere; }
+.msg:not(:empty) { margin-top: 0.625rem; padding: 0.5rem 0.75rem; background: var(--soft); border-radius: 8px; }
+.msg span { flex: 1 1 12rem; min-width: 0; }
+.msg.bad span { color: var(--danger); }
+#past { margin-top: 1.75rem; }
+.empty { margin-top: 1.5rem; color: var(--muted); max-width: 70ch; overflow-wrap: anywhere; }
+
+.composer { margin-top: 1.25rem; padding: 1rem 1.25rem; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.625rem; }
+.head h2 { color: var(--ink); font-size: 1rem; }
+textarea { display: block; width: 100%; min-height: 6rem; resize: vertical; padding: 0.625rem 0.75rem; font-size: 1rem; background: var(--bg); border-color: var(--edge); }
+textarea[readonly] { color: var(--muted); }
+.send { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.875rem; margin: 0.625rem 0; }
+#sum { flex: 1 1 14rem; font-weight: 600; }
+#sum.bad { color: var(--danger); }
+.help, #cant, #hidden, #none { font-size: 0.875rem; color: var(--muted); }
+details { margin-top: 0.25rem; }
+summary { width: fit-content; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.picktools { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
+#groups { max-height: min(24rem, 50vh); overflow: auto; padding: 0 0.75rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0.625rem 0 0.125rem; font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+[data-g="waiting"] legend { color: var(--clay); }
+.pick { list-style: none; border-bottom: 1px solid var(--line); }
+.pick label { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0.375rem 0; cursor: pointer; }
+input[type="checkbox"] { -webkit-appearance: none; appearance: none; flex: none; display: grid; place-content: center; width: 1.125rem; height: 1.125rem; margin: 0; background: var(--bg); border-color: var(--edge); border-radius: 4px; }
+input[type="checkbox"]:checked { background: var(--ink); border-color: var(--ink); }
+input[type="checkbox"]:checked::after { content: ""; width: 0.3rem; height: 0.6rem; margin-top: -0.15rem; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+input[type="checkbox"]:disabled { opacity: 0.5; }
+.pick .who { flex: 1; min-width: 0; }
+.pick b { display: -webkit-box; }
+.pick small { display: block; font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere; }
+.pick .tag { flex: none; font-size: 0.875rem; color: var(--muted); }
+.pick .res { margin: 0 0 0.5rem 1.75rem; font-size: 0.875rem; color: var(--danger); overflow-wrap: anywhere; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.875rem; }
+#phonebtn, [data-do="ask-off"], [data-do="ask-forget"] { margin-left: calc(-0.25rem - 1px); } /* their text lines up with the text above */
+#demo { margin-top: 0.875rem; font-size: 0.875rem; color: var(--muted); }
+.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+.stack > * { max-width: 100%; }
+.stack button { white-space: normal; } /* a long label wraps at large text sizes instead of being cut */
+.stack p { max-width: 65ch; overflow-wrap: anywhere; }
+.stack form, .stack ul, .stack details, .stack .panel { align-self: stretch; }
+.say { font-weight: 600; }
+.bad-text { color: var(--danger); }
+.bad-text:empty { position: absolute; }
+.note { font-size: 0.875rem; color: var(--muted); }
+label.field { display: block; margin-bottom: 0.25rem; font-weight: 600; }
+input[type="text"] { width: 20rem; max-width: 100%; min-height: 2rem; padding: 0.25rem 0.625rem; font-size: 1rem; background: var(--bg); border-color: var(--edge); }
+form > div:last-child { margin-top: 0.75rem; }
+.code { font-size: 1.25rem; font-weight: 600; letter-spacing: 0.08em; }
+.number { font-size: min(2.25rem, 14vw); font-weight: 600; line-height: 1.2; letter-spacing: 0.04em; white-space: nowrap; }
+.cmd { align-self: stretch; padding: 0.5rem 0.75rem; font: 0.875rem/1.5 ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; }
+.qr svg { display: block; width: 15rem; max-width: 100%; height: auto; border-radius: 8px; }
+.stack .acts { margin-left: 0; }
+.stack .panel .acts { margin-left: auto; }
+.stack .acts button { border-color: var(--edge); }
+.stack .acts .primary { border-color: var(--ink); }
+.stack .acts .danger { border-color: var(--danger); }
+.stack .panel { margin-top: 0; background: var(--bg); }
+.pair-choice button { min-width: 9rem; }
+.devices li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
+.devices li:last-child { border-bottom: 1px solid var(--line); }
+.devices .who { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.devices .who b { display: block; }
+.devices .who small { font-size: 0.875rem; color: var(--muted); }
+.devices .panel { flex: 1 1 100%; }
+#mine { margin-top: 1.75rem; }
+#mine h2 { margin-bottom: 0.375rem; }
+#gate { margin-top: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 40rem) {
+  .wrap { padding: 0 0.75rem 2rem; }
+  .top { padding: 0.875rem 0 0.75rem; }
+  h1 { font-size: 1.5rem; }
+  .filters { flex: 1 1 100%; }
+  input[type="search"] { width: 100%; margin: 0; font-size: 1rem; }
+  section h2 { margin-top: 1rem; }
+  .row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title title title" "meta open more" "when open more" "panel panel panel" "msg msg msg"; padding: 0.5rem 0; }
+  [data-group="waiting"] .row { padding: 0.625rem 0.75rem; }
+  .body { display: contents; }
+  .title { grid-area: title; }
+  .meta { grid-area: meta; align-self: end; }
+  .when { align-self: start; text-align: left; }
+  .composer { padding: 0.75rem; }
+}
+@media (pointer: coarse) {
+  button, .btn, input[type="search"], input[type="text"], summary { min-height: 2.75rem; min-width: 2.75rem; }
+  summary { display: list-item; align-content: center; }
+  .pick label { min-height: 2.75rem; }
+}
+/* large text on a narrow screen: the actions go under the text, so words stay whole */
+main ul { container-type: inline-size; }
+@container (max-width: 17rem) {
+  .row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "title title" "meta meta" "when when" "open more" "panel panel" "msg msg"; }
+  .mo { justify-self: start; }
+  .open[hidden] ~ .mo { grid-column: 1 / -1; margin-left: calc(-0.75rem - 1px); }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1 id="summary">Bucina</h1>
+      <div class="tools">
+        <button type="button" class="text" id="phonebtn" aria-expanded="false" aria-controls="phone" hidden>Phone access</button>
+        <button type="button" class="primary" id="compose">Message all</button>
+      </div>
+    </div>
+    <div class="bar">
+      <div class="filters" id="filters" role="group" aria-label="Filter by tool" hidden></div>
+      <input type="search" id="q" placeholder="Search" aria-label="Search by title, project, path or model" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="composer" id="composer" role="region" aria-labelledby="ch" hidden>
+      <div class="head"><h2 id="ch">Message sessions</h2><button type="button" class="text" data-c="close">Close</button></div>
+      <label class="sr" for="text">Message</label>
+      <textarea id="text" rows="4" aria-describedby="help"></textarea>
+      <div class="send"><button type="button" class="primary" id="send" data-c="send">Send to 0 sessions</button><p id="sum" role="status"></p></div>
+      <p id="hidden" hidden>Includes sessions hidden by your filter or search.</p>
+      <p class="help" id="help">Sent means it reached the session, not that it was read. Sessions that skip permission prompts may hold it for your approval, then drop it.</p>
+      <details class="help"><summary>How delivery works</summary>Claude Code sessions see it as a message from another session and read it between steps, so it can’t approve permission prompts. Codex sessions get it when their current turn ends. Cmd or Ctrl + Enter sends.</details>
+      <details id="choose"><summary>Choose sessions</summary>
+      <div class="picktools"><button type="button" class="text" data-c="all">Select all</button><button type="button" class="text" data-c="none">Select none</button></div>
+      <div id="groups">
+        <fieldset data-g="waiting" hidden><legend>Needs you</legend></fieldset>
+        <fieldset data-g="working" hidden><legend>Working</legend></fieldset>
+        <fieldset data-g="idle" hidden><legend>Idle</legend></fieldset>
+        <fieldset data-g="ended" hidden><legend>Ended since sending</legend></fieldset>
+      </div>
+      </details>
+      <p id="none" hidden>No running session can receive a message right now.</p>
+      <p id="cant" hidden></p>
+    </div>
+    <div class="composer stack" id="phone" role="region" aria-labelledby="phh" tabindex="-1" hidden>
+      <div class="head"><h2 id="phh">Phone access</h2><button type="button" class="text" data-do="close">Close</button></div>
+      <div class="stack" role="status" aria-atomic="true">
+        <p class="say" id="ph-say"></p>
+        <p id="ph-means" data-show="decide"></p>
+        <p id="ph-ask" data-show="decide">Does it show this number?</p>
+        <p class="number" id="ph-number" data-show="number"></p>
+      </div>
+      <p class="bad-text" id="ph-error" role="alert"></p>
+      <p class="cmd" id="ph-cmd" data-show="cmd"></p>
+      <p data-show="off">See your sessions and send messages from your phone. It goes through a relay, encrypted from end to end. This computer has to be awake with the app running.</p>
+      <p data-show="off">The relay cannot read your sessions or messages. But whoever runs the relay also serves the phone page. If they, or someone who hacked them, changed that page, it could read what you see and send messages as you. To remove that trust, run your own relay.</p>
+      <p class="note" id="ph-relay" data-show="off"></p>
+      <form data-form="on" data-show="off" novalidate>
+        <label class="field" for="ph-name">Name for this computer</label>
+        <input type="text" id="ph-name" maxlength="40" autocomplete="off">
+        <div><button type="submit" class="primary">Turn on</button></div>
+      </form>
+      <details data-show="off"><summary>Join another computer’s group</summary>
+        <form data-form="join" class="stack" novalidate>
+          <p>Phones paired with that computer will be able to message sessions here.</p>
+          <p class="note">On the other computer, choose Phone access, then Add computer. Type its code here. This computer uses the name above.</p>
+          <div><label class="field" for="ph-code">Code from the other computer</label>
+          <input type="text" id="ph-code" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+          <div class="acts"><button type="submit">Join group</button></div>
+        </form>
+      </details>
+      <p data-show="scan">Scan this with your phone’s camera, or open <span id="ph-url"></span> in any browser and type the code.</p>
+      <p data-show="type">On the computer you want to add, open the dashboard and choose Phone access, then Join another computer’s group. Type this code there.</p>
+      <div class="qr" id="ph-qr" data-show="scan"></div>
+      <p class="code" id="ph-shown" data-show="code"></p>
+      <p class="note" id="ph-time" data-show="time"></p>
+      <div class="acts pair-choice" data-show="decide"><button type="button" data-do="approve">It matches</button><button type="button" data-do="reject">Reject</button></div>
+      <div class="acts" data-show="cancel"><button type="button" data-do="cancel">Cancel</button></div>
+      <div class="acts" data-show="done"><button type="button" data-do="cancel">Done</button></div>
+      <div class="acts" data-show="failed"><button type="button" data-do="pair" id="ph-newcode">New code</button><button type="button" data-do="cancel">Close</button></div>
+      <p class="note" id="ph-owner" data-show="host"></p>
+      <div class="acts" data-show="owner"><button type="button" class="primary" data-do="pair" data-role="viewer">Add phone</button><button type="button" data-do="pair" data-role="host">Add computer</button></div>
+      <p class="note" data-show="owner">Add phone lets a phone, or a browser on another computer, see and message your sessions. Add computer puts another computer’s sessions on your phones.</p>
+      <ul class="devices" id="ph-devices" aria-label="Paired devices" data-show="list"></ul>
+      <p class="note" id="ph-nodevices" data-show="nodevices">No phones or computers added yet.</p>
+      <div data-show="canoff"><button type="button" class="text" data-do="ask-off">Turn off</button></div>
+      <div class="panel ask" data-show="confirmoff" role="group" aria-label="Confirm turning phone access off"><p class="details" id="ph-offask"></p><div class="acts"><button type="button" class="danger" data-do="off">Turn off</button><button type="button" data-do="keep">Keep on</button></div></div>
+    </div>
+    <p id="demo" hidden>Demo: these sessions are made up</p>
+    <div id="problem" role="alert"></div>
+    <div id="sources" role="status"></div>
+  </header>
+  <div class="composer stack" id="gate" tabindex="-1" hidden>
+    <p class="say" id="gate-say" role="status"></p>
+    <p class="bad-text" id="gate-error" role="alert"></p>
+    <p id="gate-how"></p>
+    <p class="number" id="gate-number"></p>
+    <form id="pairform" novalidate>
+      <label class="field" for="paircode">Pairing code</label>
+      <input type="text" id="paircode" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <div><button type="submit" class="primary">Pair</button></div>
+    </form>
+    <div class="acts" id="gate-cancel"><button type="button" data-do="cancel-pair">Cancel</button></div>
+    <div class="acts" id="gate-reload"><button type="button" data-do="reload">Reload</button></div>
+  </div>
+  <main>
+    <p class="empty" id="loading">Loading sessions.</p>
+    <section data-group="waiting" hidden><h2>Needs you <span></span></h2><ul></ul></section>
+    <section data-group="working" hidden><h2>Working <span></span></h2><ul></ul></section>
+    <section data-group="idle" hidden><h2>Idle <span></span></h2><ul></ul></section>
+    <section data-group="recent" hidden><h2>Past sessions</h2><ul></ul></section>
+    <button type="button" id="past" data-act="past" hidden></button>
+    <p class="empty" id="empty" hidden></p>
+    <p class="empty" id="capped" hidden>Only the newest 100 saved sessions per tool are listed and searched.</p>
+  </main>
+  <div id="mine" class="stack" hidden>
+    <h2>This phone</h2>
+    <ul class="devices" id="mine-list" aria-label="Connected computers"></ul>
+    <div id="mine-forget"><button type="button" class="text" data-do="ask-forget">Forget this phone</button></div>
+    <div class="panel ask" id="mine-ask" role="group" aria-label="Confirm forgetting this phone" hidden><p class="details">Forget this phone? It must be paired again to connect. Your computer still lists it until you remove it there.</p><div class="acts"><button type="button" class="danger" data-do="forget">Forget</button><button type="button" data-do="keep-phone">Keep</button></div></div>
+  </div>
+</div>
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = document.querySelector('meta[name="token"]').content;
+// On a paired phone remote.js sets these; on the computer the page talks to its own server.
+const remote = window.remote;
+const api = window.remoteApi || ((path, init) => fetch(path, init));
+const HOST = remote ? "your computer" : "the server";
+const LIST_STATES = ["connected", "connecting", "update"]; // the phone has, or may soon have, sessions to show
+const VIEW_ONLY = ["antigravity", "grok"];
+const TOOLS = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", gemini: "Gemini", grok: "Grok" };
+const $ = (s) => document.querySelector(s);
+const rows = new Map();   // key -> parts of its row; the li is reused for the life of the row
+const ui = new Map();     // key -> {open, confirm, busy, msg, bad, done, snap}
+let data = null, filter = "all", unfolded = false, timer = 0, inflight = false, again = false, seenAt = 0, dead = false, serial = 0;
+
+const keyOf = (s) => s.tool + "/" + s.id;
+const isLive = (s) => s.status !== "recent";
+const stateOf = (key) => ui.get(key) || ui.set(key, {}).get(key);
+const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+const make = (tag, cls, text) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text) el.textContent = text;
+  return el;
+};
+const WORDS = " One Two Three Four Five Six Seven Eight Nine".split(" ");
+const headline = (n) => count(n).replace(/^[1-9](?= )/, (d) => WORDS[d]); // Georgia's 1 reads as a letter I
+const count = (n) => n + (n === 1 ? " session" : " sessions");
+const about = (s) => [TOOLS[s.tool] || s.tool, s.project === "No folder" ? "" : s.project, computerOf(s)].filter(Boolean).join(", ");
+
+// two computers with the same name are numbered, in an order that does not change
+function computerName(c, all) {
+  const twins = all.filter((x) => x.name === c.name).map((x) => x.id).sort();
+  return twins.length > 1 ? `${c.name} (${twins.indexOf(c.id) + 1})` : c.name;
+}
+function computerOf(s) {
+  if (!s.computer) return "";
+  const all = remote.state.computers;
+  const c = all.find((x) => s.id.startsWith(x.id + "."));
+  return all.length > 1 && c ? computerName(c, all) : "";
+}
+const cantWhy = (tool) => `${TOOLS[tool]} can lose messages sent from another app, so open it ${remote ? "on your computer " : ""}to reply`;
+
+function span(seconds) {
+  const min = Math.floor(seconds / 60);
+  if (min < 1) return "under a minute";
+  if (min < 60) return min + " min";
+  if (min < 1440) return Math.floor(min / 60) + " h" + (min % 60 ? " " + (min % 60) + " min" : "");
+  const days = Math.floor(min / 1440);
+  return days + (days === 1 ? " day" : " days");
+}
+const age = (t) => Date.now() / 1000 - t;
+
+function notice(box, text, bad) {
+  const id = text ? text + bad : "";
+  if (box.dataset.id === id) return;
+  box.dataset.id = id;
+  box.replaceChildren();
+  if (!text) return;
+  box.append(make("p", bad ? "notice bad" : "notice", text));
+}
+
+function button(act, text, describedBy, cls) {
+  const b = make("button", cls, text);
+  b.type = "button";
+  b.dataset.act = act;
+  b.setAttribute("aria-describedby", describedBy);
+  return b;
+}
+
+// ---- rows
+function createRow(key) {
+  const li = make("li", "row");
+  li.tabIndex = -1;
+  li.dataset.key = key;
+  li.id = "r" + ++serial;
+  const body = make("div", "body");
+  const title = body.appendChild(make("p", "title"));
+  title.id = li.id + "t";
+  const meta = body.appendChild(make("p", "meta"));
+  const when = make("span", "when");
+  const open = make("a", "btn open", "Open");
+  open.dataset.act = "open";
+  open.setAttribute("aria-describedby", title.id);
+  const more = button("more", "More", title.id, "mo");
+  const panel = make("div", "panel");
+  panel.id = li.id + "p";
+  panel.setAttribute("role", "group");
+  more.setAttribute("aria-controls", panel.id);
+  const details = panel.appendChild(make("p", "details"));
+  const acts = panel.appendChild(make("div", "acts"));
+  const msg = make("div", "msg");
+  msg.setAttribute("aria-live", "polite");
+  li.append(body, when, open, more, panel, msg);
+  return { li, title, meta, when, open, more, panel, details, acts, msg, sig: {} };
+}
+
+function updateRow(r, s) {
+  const st = ui.get(keyOf(s)) || {};
+  if (st.confirm && !st.busy && !s.actions.includes("stop")) {
+    st.confirm = false;
+    st.msg = "This session is no longer running, so there is nothing to stop.";
+    st.snap = s;
+  }
+  set(r.title, s.title);
+  r.title.title = s.title;
+  set(r.meta, about(s));
+  r.meta.title = s.cwd || "";
+  set(r.when, s.gone ? (st.done === "archive" ? "Archived" : "Not listed")
+    : !s.lastActivity ? "" : age(s.lastActivity) < 60 ? "active now" : span(age(s.lastActivity)) + " ago");
+
+  const url = /^(claude|codex):\/\//.test(s.openUrl || "") ? s.openUrl : "";
+  r.open.hidden = !url;
+  if (url) r.open.href = url; else r.open.removeAttribute("href");
+  r.open.classList.toggle("primary", s.status === "waiting");
+
+  const details = [
+    s.model,
+    s.subagents > 0 && s.subagents + (s.subagents === 1 ? " subagent" : " subagents"),
+    isLive(s) && s.startedAt && "open for " + span(age(s.startedAt)),
+    s.inferred && isLive(s) && "status estimated from local files, because this tool does not report it",
+    s.folderMissing && "folder no longer exists",
+    isLive(s) && !s.canMessage && (VIEW_ONLY.includes(s.tool) ? cantWhy(s.tool) : s.tool === "gemini" && "Gemini can’t be messaged from here"),
+  ].filter(Boolean).join(" · ");
+  const actions = [["stop", "Stop", "Stopping"], ["resume", "Resume in Terminal", "Opening Terminal"], ["archive", "Archive", "Archiving"]]
+    .filter(([act]) => s.actions.includes(act));
+  const has = !!(details || actions.length);
+  r.more.hidden = !has;
+  const expanded = has && !!(st.open || st.confirm);
+  r.more.setAttribute("aria-expanded", String(expanded));
+  r.panel.hidden = !expanded;
+  r.panel.classList.toggle("ask", !!st.confirm);
+  r.panel.setAttribute("aria-label", st.confirm ? "Confirm stop" : "More about this session");
+  set(r.details, st.confirm ? "Stop this session? Its current work is interrupted; the conversation is kept." : details);
+
+  // buttons are rebuilt only when they change, so focus stays on them across polls
+  const sig = JSON.stringify([s.actions, st.busy, st.confirm]);
+  if (sig !== r.sig.acts) {
+    r.sig.acts = sig;
+    const list = st.confirm
+      ? [button("confirm-stop", st.busy === "stop" ? "Stopping" : "Stop session", r.title.id, "danger"), button("keep", "Keep running", r.title.id)]
+      : actions.map(([act, text, doing]) => button(act, st.busy === act ? doing : text, r.title.id));
+    if (st.busy) for (const b of list) b.setAttribute("aria-disabled", "true");
+    r.acts.replaceChildren(...list);
+  }
+  const msig = (st.msg || "") + !!st.bad;
+  if (msig !== r.sig.msg) {
+    r.sig.msg = msig;
+    r.msg.classList.toggle("bad", !!st.bad);
+    r.msg.replaceChildren();
+    if (st.msg) r.msg.append(make("span", "", st.msg), button("dismiss", "Dismiss", r.title.id));
+  }
+}
+
+const rowFocus = (r) => (r.open.hidden ? (r.more.hidden ? r.li : r.more) : r.open);
+
+function renderChrome() {
+  const all = data.sessions;
+  $("#demo").hidden = !data.demo;
+  $("#phonebtn").hidden = !!(window.remoteApi || data.demo);
+  const n = (status) => all.filter((s) => s.status === status).length;
+  const w = n("waiting"), k = n("working"), idle = n("idle");
+  set($("#summary"), w ? `${headline(w)} ${w === 1 ? "needs" : "need"} you` : k ? `${headline(k)} working` : idle ? `${headline(idle)} idle` : "Nothing is running");
+  const head = (w ? w + (w === 1 ? " needs you, " : " need you, ") : "") + k + " working · Bucina";
+  if (document.title !== head) document.title = head;
+
+  // only tools that have sessions; with one tool there is nothing to filter
+  const tools = Object.keys(TOOLS).filter((t) => all.some((s) => s.tool === t));
+  if (tools.length < 2 || (filter !== "all" && !tools.includes(filter))) filter = "all";
+  const box = $("#filters");
+  box.hidden = tools.length < 2;
+  if (box.dataset.tools !== tools.join()) {
+    box.dataset.tools = tools.join();
+    box.replaceChildren(...["all", ...tools].map((id) => {
+      const b = make("button", "", TOOLS[id] || "All");
+      b.type = "button";
+      b.dataset.filter = id;
+      return b;
+    }));
+  }
+  for (const b of box.children) b.setAttribute("aria-pressed", String(filter === b.dataset.filter));
+
+  const failed = data.sources.filter((src) => !src.ok && (filter === "all" || filter === src.tool));
+  notice($("#sources"), failed.map((src) => `${TOOLS[src.tool]} sessions could not be read. ${src.note || ""}`.trim()).join(" "));
+}
+
+const query = () => $("#q").value.trim().toLowerCase();
+const matches = (s, q) => (filter === "all" || s.tool === filter) &&
+  (!q || [s.title, s.project, s.cwd, s.model, s.computer].some((v) => v && v.toLowerCase().includes(q)));
+
+function render() {
+  if (!data) return;
+  $("#loading").hidden = true;
+  const active = document.activeElement;
+  const home = active.closest("li.row");
+  const sel = getSelection();
+  const range = sel.rangeCount && !sel.isCollapsed ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
+  renderChrome();
+
+  const keys = new Set(data.sessions.map(keyOf));
+  const items = data.sessions.slice();
+  for (const [key, st] of ui) {
+    if (keys.has(key)) continue;
+    if (st.msg && st.snap) items.push({ ...st.snap, status: "recent", gone: true, actions: [], openUrl: null });
+    else if (!st.busy) ui.delete(key);
+  }
+  const q = query();
+  const match = items.filter((s) => matches(s, q));
+  // live rows hold their place (newest start first); only past rows follow last activity
+  const order = (s) => (isLive(s) ? s.startedAt : s.lastActivity) || 0;
+  match.sort((a, b) => order(b) - order(a));
+
+  const shown = new Set();
+  for (const section of document.querySelectorAll("main section")) {
+    const group = section.dataset.group;
+    // folded past rows stay visible while they have something to say or hold focus
+    const list = match.filter((s) => s.status === group).filter((s) => {
+      if (group !== "recent" || unfolded || q) return true;
+      const key = keyOf(s), st = ui.get(key);
+      return (st && (st.busy || st.msg || st.confirm)) || (rows.get(key) && rows.get(key).li.contains(active));
+    });
+    const ul = section.querySelector("ul");
+    list.forEach((s, i) => {
+      const key = keyOf(s);
+      let r = rows.get(key);
+      if (!r) rows.set(key, (r = createRow(key)));
+      shown.add(key);
+      if (ul.children[i] !== r.li) ul.insertBefore(r.li, ul.children[i] || null);
+      updateRow(r, s);
+    });
+    if (group !== "recent") set(section.querySelector("h2 span"), String(list.length));
+    section.hidden = !list.length;
+  }
+  for (const [key, r] of rows) if (!shown.has(key)) { r.li.remove(); rows.delete(key); }
+
+  const past = match.filter((s) => s.status === "recent").length;
+  $("#past").hidden = !past || !!q;
+  set($("#past"), unfolded ? "Hide past sessions" : `Show ${past} past ${past === 1 ? "session" : "sessions"}`);
+  $("#past").setAttribute("aria-expanded", String(unfolded));
+
+  renderComposer();
+
+  // moving a row drops focus: put it back on the same control, or the row
+  if (active !== document.body && (document.activeElement !== active || (home && active.closest("[hidden]")))) {
+    const r = home && rows.get(home.dataset.key);
+    if (active.isConnected && !active.closest("[hidden]")) active.focus({ preventScroll: true });
+    else if (r) (r.li.querySelector(`[data-act="${active.dataset.act}"]:not([hidden])`) || rowFocus(r)).focus({ preventScroll: true });
+    else if (composing() && active.closest("#groups")) $("#text").focus({ preventScroll: true });
+  }
+  if (range && range[0].isConnected && range[2].isConnected) sel.setBaseAndExtent(...range);
+
+  const src = data.sources.find((x) => x.tool === filter);
+  let empty = "";
+  if (!match.length) {
+    if (q) empty = `No sessions match “${$("#q").value.trim()}”${src ? " in " + TOOLS[filter] : ""}. Press Escape to clear the search.`;
+    else empty = `No sessions yet. This page lists Claude Code, Codex, Antigravity, Gemini and Grok sessions on ${remote ? "your computer" : "this Mac"}. Start one of them ${remote ? "there" : "in Terminal or its app"} and it shows up here within a few seconds.`;
+  }
+  set($("#empty"), empty);
+  $("#empty").hidden = !empty;
+  $("#capped").hidden = !(past && (unfolded || q)) || !data.sources.some((x) => (filter === "all" || filter === x.tool) &&
+    x.total > data.sessions.filter((s) => s.tool === x.tool).length);
+}
+
+// The server was restarted, and this page's address went with the old one, so reloading cannot help.
+async function restarted(res) {
+  dead = true;
+  const out = await res.clone().json().catch(() => ({}));
+  const why = out.error || "Run python3 server.py again to open the dashboard.";
+  notice($("#problem"), why, true);
+  return why;
+}
+
+async function poll() {
+  clearTimeout(timer);
+  if (dead || document.hidden || (remote && !LIST_STATES.includes(remote.state.status))) return;
+  if (inflight) { again = true; return; }
+  inflight = true;
+  try {
+    const res = await api("/api/sessions", { headers: { "X-Token": TOKEN }, cache: "no-store", signal: AbortSignal.timeout(10000) });
+    if (res.status === 403) await restarted(res);
+    else {
+      if (!res.ok) throw new Error();
+      const next = await res.json();
+      if (!remote || LIST_STATES.includes(remote.state.status)) { // not forgotten while we waited
+        data = next;
+        seenAt = Date.now() / 1000;
+        notice($("#problem"), "");
+        renderRemote();
+        render();
+      }
+    }
+  } catch {
+    if (!remote) $("#loading").hidden = true;
+    const old = data ? ` What you see was last updated ${age(seenAt) < 60 ? "just now" : span(age(seenAt)) + " ago"} and may be out of date.` : "";
+    // a phone that has never had a list is still only connecting, which the page already says
+    notice($("#problem"), !remote ? `Can't reach the server.${old} To restart it, run python3 server.py, which opens a new page.`
+      : data ? `Your computer isn't reachable. Check that it's awake and the app is running.${old}` : "", true);
+    render();
+  }
+  inflight = false;
+  if (again) { again = false; poll(); } else if (!dead) timer = setTimeout(poll, 3000);
+}
+
+async function act(key, action) {
+  const s = data.sessions.find((x) => keyOf(x) === key);
+  const st = stateOf(key);
+  if (!s || st.busy) return;
+  const hadFocus = rows.get(key).li.contains(document.activeElement);
+  Object.assign(st, { busy: action, done: "", msg: "", bad: false, snap: s });
+  render();
+  try {
+    const res = await api("/api/action", {
+      method: "POST",
+      headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ tool: s.tool, id: s.id, action }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (res.status === 403) await restarted(res);
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) throw new Error(out.error || `The server answered with error ${res.status}.`);
+    st.done = action;
+    st.open = false;
+    st.msg = (out.message || "Done").replace(/\.?$/, ".");
+    if (action === "archive") st.msg += ` You can undo this with codex unarchive ${s.id}`;
+  } catch (e) {
+    st.bad = true;
+    st.msg = e instanceof TypeError || e.name === "TimeoutError"
+      ? `No answer from ${HOST}, so this may not have happened. Check that ${remote ? "it’s awake and the app is running" : "python3 server.py is running"}.`
+      : e.message;
+  }
+  st.busy = st.confirm = false;
+  render();
+  const r = rows.get(key), at = document.activeElement;
+  if (hadFocus && r && (at === document.body || (r.li.contains(at) && at.closest("[hidden]")))) rowFocus(r).focus();
+  poll();
+}
+
+// ---- send one message to many sessions
+const picks = new Map();  // key -> {li, box, title, sub, tag, res, result, isNew}
+let ticks = null;         // key -> ticked, for every session that has been listed; null = next look ticks all
+let sending = false, pending = null; // pending: a request whose answer never arrived
+let original = null;      // who was ticked for a message that only partly got through
+const composing = () => !$("#composer").hidden;
+const reachable = () => data.sessions.filter((s) => isLive(s) && s.canMessage);
+const chosen = () => [...document.querySelectorAll("#groups li:not([data-ended]) input:checked")].map((i) => i.closest("li").dataset.key);
+// Only these failures are certain to have delivered nothing. Any other wording stays unticked, so it is never resent by default.
+const NOT_DELIVERED = /not accepting messages|cannot receive messages|can only be sent to|Nothing was sent|^Codex could not queue/;
+// Also delivered nothing, but the session has ended, so there is nothing to resend to.
+const ENDED = /no longer running|not in the list any more/;
+
+function createPick(key) {
+  const li = make("li", "pick");
+  li.dataset.key = key;
+  const label = li.appendChild(make("label"));
+  const box = label.appendChild(make("input"));
+  box.type = "checkbox";
+  const who = label.appendChild(make("span", "who"));
+  const title = who.appendChild(make("b"));
+  const sub = who.appendChild(make("small"));
+  const tag = label.appendChild(make("span", "tag"));
+  const res = li.appendChild(make("p", "res"));
+  box.addEventListener("change", () => { ticks.set(key, box.checked); say(""); renderComposer(); });
+  return { li, box, title, sub, tag, res, result: null, isNew: false };
+}
+
+function renderComposer() {
+  if (!composing() || !data) return;
+  const list = reachable();
+  const keys = new Set(list.map(keyOf));
+  const groups = $("#groups");
+  // rows must not move under the pointer or the focus
+  const frozen = groups.matches(":hover") || groups.contains(document.activeElement);
+  const first = !ticks;
+  if (first) ticks = new Map();
+  for (const key of ticks.keys()) if (!keys.has(key)) ticks.delete(key);
+  for (const s of list) {
+    const key = keyOf(s);
+    let p = picks.get(key);
+    if (!p) picks.set(key, (p = createPick(key)));
+    if (!ticks.has(key)) { ticks.set(key, first); p.isNew = !first; }
+  }
+  const byKey = new Map(data.sessions.map((s) => [keyOf(s), s]));
+  const rank = (key) => (byKey.get(key) || {}).startedAt || 0;
+  const at = { waiting: 1, working: 1, idle: 1, ended: 1 }; // child 0 is the legend
+  for (const key of [...picks.keys()].sort((a, b) => rank(b) - rank(a))) {
+    const p = picks.get(key), s = byKey.get(key);
+    const gone = !keys.has(key);
+    if (gone && !p.result && !frozen) { p.li.remove(); picks.delete(key); continue; }
+    p.li.toggleAttribute("data-ended", gone);
+    if (!frozen) {
+      const group = gone ? "ended" : s.status;
+      const box = $(`#groups [data-g="${group}"]`);
+      if (box.children[at[group]] !== p.li) box.insertBefore(p.li, box.children[at[group]] || null);
+      at[group]++;
+    } else if (!p.li.isConnected) $('#groups [data-g="idle"]').append(p.li);
+    if (s) {
+      set(p.title, s.title);
+      set(p.sub, about(s));
+    }
+    p.box.checked = !gone && ticks.get(key);
+    p.box.disabled = sending || gone;
+    set(p.tag, p.result ? p.result.tag : gone ? "Ended" : p.isNew ? "New" : "");
+    p.res.hidden = !(p.result && p.result.why);
+    if (p.result) set(p.res, p.result.why);
+  }
+  for (const f of document.querySelectorAll("#groups fieldset")) f.hidden = f.children.length < 2;
+  groups.hidden = !picks.size;
+  $(".picktools").hidden = !list.length;
+  set($("#send"), (sending ? "Sending to " : "Send to ") + count(chosen().length));
+  $("#send").setAttribute("aria-disabled", String(sending));
+  $("#text").readOnly = sending;
+  $("#none").hidden = !!list.length || !!$("#sum").textContent;
+  $("#hidden").hidden = !list.some((s) => ticks.get(keyOf(s)) && !matches(s, query()));
+  const stuck = data.sessions.filter((s) => isLive(s) && !s.canMessage);
+  const cant = stuck.length;
+  $("#cant").hidden = !cant;
+  const lossy = VIEW_ONLY.filter((t) => stuck.some((s) => s.tool === t)).map((t) => TOOLS[t]);
+  const reasons = [
+    lossy.length && `${lossy.join(" and ")} can lose messages sent from another app, so open ${cant === 1 ? "it" : "those"} ${remote ? "on your computer " : ""}to reply.`,
+    stuck.some((s) => s.tool === "gemini") && "Gemini can’t be messaged from here.",
+  ].filter(Boolean);
+  set($("#cant"), [`${cant} running ${cant === 1 ? "session" : "sessions"} can’t receive messages.`, ...reasons].join(" "));
+}
+
+function say(text, bad) {
+  set($("#sum"), text);
+  $("#sum").classList.toggle("bad", !!bad);
+}
+
+function openComposer(open) {
+  $("#composer").hidden = !open;
+  $("#compose").hidden = open;
+  if (open) {
+    render();
+    $("#text").focus();
+  } else {
+    // with nothing left to say, the next look starts fresh; a draft keeps its ticks
+    if (!sending && !$("#text").value.trim()) {
+      ticks = pending = original = null;
+      for (const p of picks.values()) p.li.remove();
+      picks.clear();
+      say("");
+    }
+    $("#compose").focus();
+  }
+}
+
+async function send() {
+  if (sending || !data) return;
+  const text = $("#text").value;
+  const keys = chosen();
+  const missing = [];
+  if (!text.trim()) missing.push("Type a message.");
+  if (!reachable().length) missing.push("No running session can receive a message right now.");
+  else if (!keys.length) missing.push("Tick at least one session.");
+  if ([...text].length > 10000) missing.push("Shorten the message to 10,000 characters or fewer.");
+  if (keys.length > 100) missing.push("Tick 100 sessions or fewer.");
+  if (missing.length) {
+    say(missing.join(" "), true);
+    return renderComposer();
+  }
+
+  // The server refuses a reused sendId with a different body, so a retry repeats the lost request exactly.
+  // It is the same message if the text is unchanged and the ticks differ only by sessions that have ended.
+  const still = pending ? pending.targets.map((t) => t.tool + "/" + t.id).filter((k) => ticks.has(k)) : [];
+  const retry = pending && pending.text === text && still.length === keys.length && keys.every((k) => still.includes(k));
+  if (pending && !retry && !pending.warned) {
+    pending.warned = true;
+    return say("The earlier send may have gone through, and you have changed it since. Send again to send this as a new message.", true);
+  }
+  const body = retry ? pending : {
+    sendId: crypto.randomUUID(), text,
+    targets: keys.map((k) => ({ tool: k.slice(0, k.indexOf("/")), id: k.slice(k.indexOf("/") + 1) })),
+  };
+  sending = true;
+  for (const p of picks.values()) { p.result = null; p.isNew = false; }
+  say(`Sending to ${count(keys.length)}.`);
+  renderComposer();
+  let results = null, refused = "";
+  try {
+    const res = await api("/api/send", {
+      method: "POST",
+      headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(120000),
+    });
+    if (res.status === 403) refused = await restarted(res);
+    else {
+      const out = await res.json();
+      if (res.ok) results = out.results.length ? out.results : null;
+      else if (res.status < 500) refused = out.error || `The server answered with error ${res.status}.`;
+    }
+  } catch { /* no usable answer: handled below */ }
+  sending = false;
+  let failed = null;
+  if (refused) {
+    pending = null;
+    say("Not sent. " + refused, true);
+  } else if (!results) {
+    pending = body;
+    say(`No answer from ${HOST}, so it isn’t known whether this arrived. Send again to retry the same message; it won’t be delivered twice.`, true);
+  } else {
+    pending = null;
+    const sent = results.filter((r) => r.ok).length;
+    const partial = sent < results.length;
+    // left to do: anything that did not arrive, other than at a session that has since ended
+    const unfinished = results.some((r) => !r.ok && !ENDED.test(r.error));
+    const resend = new Set();
+    for (const r of results) {
+      const key = r.tool + "/" + r.id;
+      let p = picks.get(key);
+      if (!p) picks.set(key, (p = createPick(key)));
+      const safe = !r.ok && NOT_DELIVERED.test(r.error);
+      if (safe && ticks.has(key)) resend.add(key);
+      p.result = r.ok ? { tag: "Sent", why: "" } : { tag: safe || ENDED.test(r.error) ? "Not sent" : "Check it", why: r.error };
+      if (!p.title.textContent) set(p.title, "Session no longer listed");
+      if (!r.ok && !failed) failed = p;
+    }
+    original ||= new Set(keys);
+    if (unfinished) {
+      for (const key of ticks.keys()) ticks.set(key, resend.has(key));
+    } else {
+      // nothing left to send: the next message goes to everyone this one was meant for
+      $("#text").value = "";
+      for (const key of ticks.keys()) ticks.set(key, original.has(key));
+      for (const r of results) if (!r.ok) ticks.set(r.tool + "/" + r.id, false);
+      original = null;
+    }
+    const others = results.length - sent - resend.size;
+    say(!partial ? `Sent to ${count(sent)}.`
+      : `Sent to ${sent} of ${count(results.length)}.` + (resend.size ? ` Send again to retry the ${resend.size} still ticked.` : "")
+        + (others ? ` ${others} ${resend.size ? "other " : ""}${others === 1 ? "needs" : "need"} a look in the list below.` : ""), partial);
+    if (partial) $("#choose").open = true;
+  }
+  render();
+  if (failed && failed.li.isConnected) {
+    const groups = $("#groups");
+    groups.scrollTop += failed.li.getBoundingClientRect().top - groups.getBoundingClientRect().top - 32;
+  }
+}
+
+$("#compose").addEventListener("click", () => openComposer(true));
+$("#composer").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-c]")?.dataset.c;
+  if (c === "close") openComposer(false);
+  else if (c === "send") send();
+  else if ((c === "all" || c === "none") && ticks && !sending) {
+    for (const key of ticks.keys()) ticks.set(key, c === "all");
+    say("");
+    renderComposer();
+  }
+});
+$("#text").addEventListener("input", () => say(""));
+
+// ---- phone access, on the computer only
+let cloud = null, cloudAsk = 0, cloudTimer = 0, clock = 0, cloudBusy = false, cloudError = "", cloudLost = false;
+let confirming = "";   // "off", or the id of the device to remove
+let deadline = 0;      // when the code on screen stops working, in seconds
+const devices = new Map(); // id -> parts of its row
+const phoneOpen = () => !$("#phone").hidden;
+const digits = (code) => (code || "").replace(/\D/g, "").replace(/^(\d{3})(?=\d)/, "$1\u00a0"); // never split over two lines
+
+async function cloudCall(body) {
+  if (body && cloudBusy) return;
+  const ask = ++cloudAsk; // a slower, older answer is ignored
+  clearTimeout(cloudTimer);
+  if (body) {
+    cloudBusy = true;
+    cloudError = "";
+    renderPhone();
+  }
+  try {
+    const res = await api("/api/cloud", {
+      method: body ? "POST" : "GET",
+      headers: { "X-Token": TOKEN, ...(body && { "Content-Type": "application/json" }) },
+      body: body && JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (res.status === 403) await restarted(res);
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.state) throw new Error(out.error || `The server answered with error ${res.status}.`);
+    if (ask === cloudAsk) {
+      cloud = out;
+      cloudLost = false;
+      if (out.pair) deadline = Date.now() / 1000 + out.pair.expiresIn;
+    }
+  } catch (e) {
+    const silent = e instanceof TypeError || e.name === "TimeoutError";
+    if (body) cloudError = silent ? "No answer from the server, so this may not have happened." : e.message;
+    else if (ask === cloudAsk) cloudLost = true;
+  }
+  if (body) cloudBusy = false;
+  renderPhone();
+  if (phoneOpen() && !dead && !document.hidden && ask === cloudAsk) cloudTimer = setTimeout(cloudCall, 2000);
+}
+
+function drawCode(rows) {
+  const box = $("#ph-qr");
+  const sig = rows.join();
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const el = (tag, attributes) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    return node;
+  };
+  const size = rows.length + 8; // four light modules on every side, so a camera finds the code in dark mode too
+  const svg = el("svg", { viewBox: `0 0 ${size} ${size}`, role: "img", "aria-label": "Pairing QR code", "shape-rendering": "crispEdges" });
+  const d = rows.map((row, y) => [...row].map((cell, x) => (cell === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "")).join("")).join("");
+  svg.append(el("rect", { width: size, height: size, fill: "#fff" }), el("path", { d, fill: "#141413" }));
+  box.replaceChildren(svg);
+}
+
+function createDevice(id) {
+  const li = make("li");
+  const who = li.appendChild(make("p", "who"));
+  const name = who.appendChild(make("b"));
+  const about = who.appendChild(make("small"));
+  name.id = "d" + ++serial;
+  const remove = make("button", "text", "Remove");
+  remove.type = "button";
+  remove.dataset.do = "ask-remove";
+  remove.setAttribute("aria-describedby", name.id);
+  const panel = li.appendChild(make("div", "panel ask"));
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", "Confirm remove");
+  const question = panel.appendChild(make("p", "details"));
+  const acts = panel.appendChild(make("div", "acts"));
+  const yes = acts.appendChild(make("button", "danger", "Remove"));
+  const no = acts.appendChild(make("button", "", "Keep"));
+  yes.type = no.type = "button";
+  yes.dataset.do = "remove";
+  no.dataset.do = "keep";
+  li.insertBefore(remove, panel);
+  li.dataset.id = id;
+  return { li, name, about, remove, panel, question, no };
+}
+
+function renderPhone() {
+  const box = $("#phone");
+  if (!phoneOpen()) return;
+  const active = document.activeElement;
+  const inside = box.contains(active);
+  const s = cloud, p = s && s.pair;
+  const show = new Set();
+  const owner = !!s && s.role === "owner";
+  let line = cloudLost ? "" : "Loading.", bad = false, command = "", why = "";
+  if (s && p) {
+    const left = Math.max(0, Math.ceil(deadline - Date.now() / 1000));
+    let stage = p.stage, error = p.error;
+    if (left <= 0 && (stage === "waiting" || stage === "confirm")) [stage, error] = ["failed", "The time is up. Start again with a new code."];
+    const name = p.name || "A device";
+    const phone = p.role === "viewer";
+    $("#ph-newcode").dataset.role = p.role; // a new code is for the same kind of device
+    if (stage === "starting") {
+      line = "Getting a code from the relay.";
+      show.add("cancel");
+    } else if (stage === "waiting" && !p.code) {
+      line = "Someone is using the code. Checking it.";
+      show.add("cancel");
+    } else if (stage === "waiting") {
+      line = phone ? "Add a phone" : "Add a computer";
+      show.add(phone ? "scan" : "type").add("code").add("cancel").add("time");
+      set($("#ph-url"), (p.url || "").split("#")[0]);
+      set($("#ph-shown"), (p.code || "").match(/.{1,4}/g)?.join(" ") || "");
+      if (phone) drawCode(p.qr || []);
+    } else if (stage === "confirm") {
+      line = phone ? `${name} wants to connect as a phone or browser.` : `${name} wants to join as a computer.`;
+      set($("#ph-means"), phone ? "If you approve, it can see your sessions and send messages to them, on every computer in this group."
+        : "If you approve, your phones can see and message the sessions on that computer. It can’t see or message the sessions here.");
+      show.add("decide").add("number").add("time");
+      set($("#ph-number"), digits(p.compare));
+      $('[data-do="approve"]').dataset.compare = p.compare; // approve exactly what is on screen
+    } else if (stage === "joining") {
+      if (owner) line = `Connecting ${name}.`;
+      else if (p.compare) {
+        line = "Check that the other computer shows this number, then approve it there.";
+        show.add("number");
+        set($("#ph-number"), digits(p.compare));
+      } else line = "Contacting the other computer.";
+      show.add("cancel");
+    } else if (stage === "done") {
+      line = owner ? `${name} is connected.` : `This computer joined ${name}.`;
+      show.add("done");
+      $("#ph-code").value = "";
+    } else {
+      line = error || "That did not work. Start again with a new code.";
+      bad = true;
+      show.add("failed");
+      $("#ph-newcode").hidden = !owner;
+    }
+    const clockText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    set($("#ph-time"), stage === "confirm" ? `Answer within ${clockText}.` : `This code stops working in ${clockText}.`);
+  } else if (s && s.state === "unavailable") {
+    line = "Phone access isn’t available.";
+    why = s.why || "";
+    command = s.command || "";
+    if (command) show.add("cmd");
+    if (s.role) show.add("canoff");
+  } else if (s && s.state === "off") {
+    line = "Phone access is off.";
+    why = s.why || "";
+    show.add("off");
+    set($("#ph-relay"), s.relay ? "Relay: " + s.relay : "No relay is set. Start the dashboard with --relay https://your-relay");
+  } else if (s) {
+    line = s.state === "connecting" ? "Connecting to the relay." : `Phone access is on. This computer is ${s.me}.`;
+    why = s.why || "";
+    show.add("canoff");
+    if (owner) show.add("owner").add(s.devices.length ? "list" : "nodevices");
+    else {
+      show.add("host");
+      if (s.devices.length) show.add("list");
+      set($("#ph-owner"), `This computer is in ${s.owner}’s group. Add and remove devices on ${s.owner}.`);
+    }
+  }
+  if (confirming === "off" && !show.has("canoff")) confirming = "";
+  if (confirming === "off") {
+    show.delete("canoff");
+    show.add("confirmoff");
+    set($("#ph-offask"), owner ? "Turn off phone access? Every device must be paired again."
+      : "Turn off phone access here? Only this computer leaves the group, and it must be paired again to return.");
+  }
+
+  set($("#ph-say"), line);
+  $("#ph-say").classList.toggle("bad-text", bad);
+  set($("#ph-error"), cloudError || (cloudLost ? (s ? "Can’t reach the server, so this may be out of date." : "Can’t reach phone access on the server.") : why));
+  $("#ph-error").classList.toggle("bad-text", !s || s.state !== "unavailable"); // why it isn't available is not an error
+  set($("#ph-cmd"), command);
+  for (const el of box.querySelectorAll("[data-show]")) el.hidden = !show.has(el.dataset.show);
+
+  const list = show.has("list") ? s.devices : [];
+  const ids = new Set(list.map((d) => d.id));
+  if (confirming !== "off" && !ids.has(confirming)) confirming = "";
+  list.forEach((d, i) => {
+    let r = devices.get(d.id);
+    if (!r) devices.set(d.id, (r = createDevice(d.id)));
+    const ul = $("#ph-devices");
+    if (ul.children[i] !== r.li) ul.insertBefore(r.li, ul.children[i] || null);
+    const name = computerName(d, list);
+    set(r.name, name);
+    set(r.about, [d.role === "host" ? "Computer" : "Phone or browser", d.online ? "online" : "offline",
+      d.role !== "host" && (!d.lastSend ? "no message sent yet" : age(d.lastSend) < 60 ? "last message sent just now" : `last message sent ${span(age(d.lastSend))} ago`)].filter(Boolean).join(" · "));
+    set(r.question, `Remove ${name}? It can’t connect again until it is paired again.`
+      + (d.role !== "host" && list.some((x) => x.role === "host") ? " Your other computers lock it out as soon as they are online." : ""));
+    r.remove.hidden = !owner || confirming === d.id;
+    r.panel.hidden = confirming !== d.id;
+  });
+  for (const [id, r] of devices) if (!ids.has(id)) { r.li.remove(); devices.delete(id); }
+
+  for (const b of box.querySelectorAll('button:not([data-do="close"])')) {
+    b.setAttribute("aria-disabled", String(cloudBusy || (b.dataset.do === "pair" && !!s && s.state !== "on")));
+  }
+  // a control that went away leaves focus on the panel, never on a neighbouring choice
+  if (inside && (document.activeElement === document.body || active.closest("[hidden]"))) box.focus({ preventScroll: true });
+}
+
+function openPhone(open) {
+  $("#phone").hidden = !open;
+  $("#phonebtn").setAttribute("aria-expanded", String(open));
+  confirming = cloudError = "";
+  clearInterval(clock);
+  clearTimeout(cloudTimer);
+  if (open) {
+    clock = setInterval(renderPhone, 1000);
+    renderPhone();
+    $("#phone").focus();
+    cloudCall();
+  } else $("#phonebtn").focus();
+}
+
+function keepDevice() {
+  const id = confirming;
+  confirming = "";
+  renderPhone();
+  const r = devices.get(id);
+  (id === "off" ? $('[data-do="ask-off"]') : r && r.remove)?.focus();
+}
+
+$("#phonebtn").addEventListener("click", () => openPhone(!phoneOpen()));
+$("#phone").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-do]");
+  if (!b || b.getAttribute("aria-disabled") === "true") return;
+  const what = b.dataset.do;
+  const id = b.closest("li")?.dataset.id;
+  if (what === "close") openPhone(false);
+  else if (what === "keep") keepDevice();
+  else if (what === "ask-off" || what === "ask-remove") {
+    confirming = what === "ask-off" ? "off" : id;
+    renderPhone();
+    (confirming === "off" ? $('#phone [data-show="confirmoff"] [data-do="keep"]') : devices.get(id).no).focus();
+  } else {
+    if (what === "off" || what === "remove") confirming = "";
+    cloudCall({ action: what, ...(what === "approve" && { compare: b.dataset.compare }), ...(what === "remove" && { id }), ...(what === "pair" && { role: b.dataset.role }) });
+  }
+});
+$("#phone").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const join = e.target.dataset.form === "join";
+  const name = $("#ph-name"), code = $("#ph-code");
+  const missing = !name.value.trim() ? name : join && !code.value.trim() ? code : null;
+  if (missing) {
+    cloudError = missing === name ? "Give this computer a name." : "Type the code from the other computer.";
+    renderPhone();
+    return missing.focus();
+  }
+  cloudCall(join ? { action: "join", code: code.value, name: name.value } : { action: "on", name: name.value });
+});
+
+// ---- the phone's own screens
+let forgetting = false, forgetFailed = "", codeMissing = false, linkCode = "";
+
+function renderRemote() {
+  if (!remote) return;
+  const s = remote.state;
+  const listing = LIST_STATES.includes(s.status);
+  if (!listing) {
+    if (data) {
+      data = null;
+      ticks = pending = original = null;
+      for (const p of picks.values()) p.li.remove();
+      picks.clear();
+      ui.clear();
+      say("");
+      $("#text").value = "";
+      notice($("#problem"), "");
+      $("#summary").textContent = document.title = "Bucina";
+    }
+    $("#composer").hidden = true;
+  }
+  // a short drop keeps the list on screen
+  const gated = !listing || (s.status === "update") || (s.status === "connecting" && !data);
+  const active = document.activeElement;
+  const inside = $("#gate").contains(active) || $("#mine").contains(active);
+  const line = {
+    starting: "Starting.",
+    unpaired: "Pair this phone",
+    pairing: "Checking the code.",
+    compare: "Check that your computer shows the same number, then approve it there.",
+    connecting: "Connecting to your computer.",
+    elsewhere: "Open in another tab.",
+    removed: "This phone can’t connect.",
+    update: "Update both sides.",
+  }[s.status] || "";
+  set($("#gate-say"), gated ? line : "");
+  const error = forgetFailed || (codeMissing && s.status === "unpaired" ? "Type the code first." : s.error);
+  set($("#gate-error"), error === line ? "" : error);
+  const how = {
+    unpaired: s.code ? "This link filled in a pairing code. Pair only if you just saw this code on your own computer. With anyone else’s code, your messages would go to their computer."
+      : "On your computer, open the dashboard and choose Phone access, then Add phone. Scan the code it shows, or type it here.",
+    connecting: "Check that it’s awake and the app is running.",
+    elsewhere: "It continues here when you reload, or come back after closing the other tab.",
+    update: "Update the app on your computer, then reload this page.",
+  }[s.status] || "";
+  set($("#gate-how"), how);
+  $("#gate-how").hidden = !how;
+  set($("#gate-number"), s.compare);
+  $("#gate-number").hidden = !s.compare;
+  $("#pairform").hidden = s.status !== "unpaired";
+  if (s.code && s.code !== linkCode) $("#paircode").value = s.code;
+  linkCode = s.code;
+  set($("#pairform button"), s.code ? "This code is from my computer. Pair" : "Pair");
+  $("#gate-cancel").hidden = s.status !== "pairing" && s.status !== "compare";
+  $("#gate-reload").hidden = !["removed", "elsewhere", "update"].includes(s.status);
+  $("#gate").hidden = !gated && !error;
+  if (s.status !== "unpaired") codeMissing = false;
+  if (s.status === "connecting" || s.status === "connected") $("#paircode").value = "";
+
+  const hide = !listing || (!data && s.status !== "connected");
+  document.querySelector("main").hidden = hide;
+  $(".bar").hidden = hide;
+  $("#sources").hidden = hide;
+  $("#compose").hidden = hide || composing();
+
+  const paired = listing || s.status === "removed";
+  if (!paired) forgetting = false;
+  $("#mine").hidden = !paired;
+  const list = $("#mine-list");
+  const sig = JSON.stringify(s.computers);
+  if (list.dataset.sig !== sig) {
+    list.dataset.sig = sig;
+    list.replaceChildren(...s.computers.map((c) => {
+      const li = make("li");
+      const who = li.appendChild(make("p", "who"));
+      who.append(make("b", "", computerName(c, s.computers)),
+        make("small", "", c.old ? "Needs an update" : c.connected ? "Connected" : "Not connected"));
+      return li;
+    }));
+  }
+  list.hidden = !s.computers.length;
+  $("#mine-forget").hidden = forgetting;
+  $("#mine-ask").hidden = !forgetting;
+  if (inside && (document.activeElement === document.body || active.closest("[hidden]"))) $("#gate").focus({ preventScroll: true });
+}
+
+if (remote) {
+  remote.onchange = () => { renderRemote(); poll(); };
+  $("#pairform").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = $("#paircode").value;
+    codeMissing = !code.trim();
+    forgetFailed = "";
+    if (codeMissing) {
+      renderRemote();
+      return $("#paircode").focus();
+    }
+    remote.pair(code);
+  });
+  const forget = () => {
+    forgetting = false;
+    forgetFailed = "";
+    remote.forget().catch(() => {
+      forgetFailed = "This browser could not erase the keys. Clear this site’s data in the browser settings.";
+      renderRemote();
+    });
+  };
+  for (const box of [$("#gate"), $("#mine")]) box.addEventListener("click", (e) => {
+    const what = e.target.closest("button[data-do]")?.dataset.do;
+    if (what === "reload") location.reload();
+    else if (what === "forget" || what === "cancel-pair") forget();
+    else if (what === "ask-forget" || what === "keep-phone") {
+      forgetting = what === "ask-forget";
+      renderRemote();
+      $(forgetting ? '[data-do="keep-phone"]' : '[data-do="ask-forget"]').focus();
+    }
+  });
+  renderRemote();
+}
+
+// ---- clicks and keys
+function cancelStop(key) {
+  const st = ui.get(key);
+  if (!st || !st.confirm || st.busy) return;
+  const r = rows.get(key);
+  const inRow = r && r.li.contains(document.activeElement);
+  st.confirm = false;
+  render();
+  if (inRow) (r.acts.querySelector('[data-act="stop"]') || rowFocus(r)).focus();
+}
+
+function closeMore(key) {
+  const st = ui.get(key);
+  if (!st || st.busy || !(st.open || st.confirm)) return;
+  const r = rows.get(key);
+  const inRow = r && r.li.contains(document.activeElement);
+  st.open = st.confirm = false;
+  render();
+  if (inRow) r.more.focus();
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act], [data-filter]");
+  if (!el) return;
+  if (el.dataset.filter) { filter = el.dataset.filter; render(); return; }
+  const action = el.dataset.act;
+  if (action === "past") { unfolded = !unfolded; render(); return; }
+  if (action === "open" || el.getAttribute("aria-disabled") === "true") return;
+  const key = el.closest("li").dataset.key;
+  const st = stateOf(key);
+  if (action === "more") {
+    if (st.open || st.confirm) closeMore(key);
+    else { st.open = true; render(); }
+  } else if (action === "stop") {
+    st.open = st.confirm = true;
+    st.msg = "";
+    render();
+    rows.get(key).acts.querySelector('[data-act="keep"]').focus();
+  } else if (action === "keep") cancelStop(key);
+  else if (action === "dismiss") {
+    st.msg = "";
+    const li = el.closest("li");
+    render();
+    if (li.isConnected) li.focus();
+  } else act(key, action === "confirm-stop" ? "stop" : action);
+});
+
+document.addEventListener("keydown", (e) => {
+  const q = $("#q");
+  const inComposer = composing() && $("#composer").contains(e.target);
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && inComposer) {
+    e.preventDefault();
+    send();
+  } else if (e.key === "/" && !e.target.matches("input, textarea") && !inComposer && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    q.focus();
+    q.select();
+  } else if (e.key === "Escape") {
+    const some = (flag) => [...ui.values()].some((st) => st[flag]);
+    if (e.target === q) {
+      e.preventDefault();
+      q.value = "";
+      render();
+    } else if ($("#phone").contains(e.target)) {
+      if (confirming) keepDevice();
+      else openPhone(false);
+    } else if (forgetting && $("#mine").contains(e.target)) $('[data-do="keep-phone"]').click();
+    else if (inComposer) openComposer(false);
+    else if (some("confirm")) for (const key of ui.keys()) cancelStop(key);
+    else if (some("open")) for (const key of ui.keys()) closeMore(key);
+    else if (composing()) openComposer(false);
+  }
+});
+$("#q").addEventListener("input", render);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return clearTimeout(timer);
+  poll();
+  if (phoneOpen()) cloudCall();
+});
+poll();
+</script>
+</body>
+</html>
